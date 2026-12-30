@@ -104,25 +104,6 @@ export function VehicleIcon({ id, size = 44 }: { id: VehicleId; size?: number })
           <path d="M46 11H52" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
         </svg>
       );
-    case 'jok_luas':
-      return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <circle cx="14" cy="31" r="8" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <circle cx="14" cy="31" r="3" fill="#FFFFFF" />
-          <circle cx="50" cy="31" r="8" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <circle cx="50" cy="31" r="3" fill="#FFFFFF" />
-          <path
-            d="M13 24L22 15H39L45 23L52 25"
-            stroke="#F3F4F6"
-            strokeWidth="5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <rect x="16" y="12" width="21" height="5.5" rx="2.75" fill="#E51E2B" stroke="#FFFFFF" strokeWidth="1" />
-          <path d="M41 11L47 13L49 23" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
-          <path d="M45 10L53 12" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-      );
     case 'mobil':
       return (
         <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
@@ -135,21 +116,6 @@ export function VehicleIcon({ id, size = 44 }: { id: VehicleId; size?: number })
           <circle cx="17" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
           <circle cx="47" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
           <rect x="52" y="23" width="4" height="2.5" rx="1" fill="#E51E2B" />
-        </svg>
-      );
-    case 'enam_kursi':
-      return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <path
-            d="M6 27V15C6 12.2 8.2 10 11 10H40C43.5 10 46.5 12 48.5 15L55 19.5C57 20.8 58 23 58 25.5V29H6V27Z"
-            fill="#E5E7EB"
-          />
-          <rect x="10" y="13" width="10" height="6" rx="1.5" fill="#1F2937" />
-          <rect x="22" y="13" width="11" height="6" rx="1.5" fill="#1F2937" />
-          <path d="M35 13H41.5L46 19H35V13Z" fill="#1F2937" />
-          <circle cx="16" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
-          <circle cx="47" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
-          <rect x="53" y="22.5" width="4" height="2.5" rx="1" fill="#E51E2B" />
         </svg>
       );
     case 'kurir':

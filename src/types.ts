@@ -1,4 +1,4 @@
-export type VehicleId = 'motor' | 'mobil' | 'jok_luas' | 'enam_kursi' | 'kurir' | 'food';
+export type VehicleId = 'motor' | 'mobil' | 'kurir' | 'food';
 
 export type PaymentMethod = 'qris' | 'tunai';
 

@@ -32,6 +32,8 @@ import {
   getEffectiveTariffTable,
   getRegionById,
   getSimulatedDriverPool,
+  normalizeVehicleId,
+  sanitizeTariffOverrides,
 } from './data/indonesia';
 import { DESIGN_CATALOG, DESIGN_SERVICE_PACKAGES } from './data/design';
 import { EBOOK_CATALOG } from './data/ebooks';
@@ -161,7 +163,20 @@ const STORAGE_KEYS = {
 
 export default function App() {
   const [user, setUser] = useState<UserProfile>(() => loadStorage(STORAGE_KEYS.user, DEFAULT_USER));
-  const [orders, setOrders] = useState<RideOrder[]>(() => loadStorage(STORAGE_KEYS.orders, []));
+  const [orders, setOrders] = useState<RideOrder[]>(() => {
+    const raw = loadStorage<RideOrder[]>(STORAGE_KEYS.orders, []);
+    if (!Array.isArray(raw)) return [];
+    return raw.map((o) => {
+      const normalized = normalizeVehicleId(o.vehicleId);
+      const vehicleName =
+        normalized === 'mobil' ? 'Mobil' : normalized === 'kurir' ? 'Kurir' : 'Motor';
+      return {
+        ...o,
+        vehicleId: normalized,
+        vehicleName: o.vehicleId === normalized ? o.vehicleName : vehicleName,
+      };
+    });
+  });
   const [savedPlaces, setSavedPlaces] = useState<Place[]>(() =>
     loadStorage(STORAGE_KEYS.savedPlaces, [])
   );
@@ -183,7 +198,7 @@ export default function App() {
   );
   const [tariffOverrides, setTariffOverrides] = useState<
     Record<string, Partial<RegionTariffTable>>
-  >(() => loadStorage(STORAGE_KEYS.tariffOverrides, {}));
+  >(() => sanitizeTariffOverrides(loadStorage(STORAGE_KEYS.tariffOverrides, {})));
 
   // Navigation & overlay state
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !user.onboardingDone);
@@ -523,7 +538,7 @@ export default function App() {
     setDriverOffers([]);
 
     const shuffled = [...getSimulatedDriverPool(activeRegionId)].sort(() => Math.random() - 0.5);
-    const isCar = vehicleId === 'mobil' || vehicleId === 'enam_kursi';
+    const isCar = vehicleId === 'mobil';
 
     const makeOffer = (idx: number, priceOverride?: number, badge?: DriverOffer['badge']): DriverOffer => {
       const drv = shuffled[idx % shuffled.length];
@@ -1152,11 +1167,7 @@ export default function App() {
             {(['motor', 'mobil', 'kurir', 'food'] as VehicleId[]).map((vid) => {
               const v = VEHICLE_OPTIONS.find((item) => item.id === vid);
               if (!v) return null;
-              const active =
-                vid !== 'food' &&
-                (selectedVehicle === v.id ||
-                  (vid === 'motor' && selectedVehicle === 'jok_luas') ||
-                  (vid === 'mobil' && selectedVehicle === 'enam_kursi'));
+              const active = vid !== 'food' && selectedVehicle === v.id;
               const showFoodBadge = vid === 'food' && (hasOngoingFoodOrder || foodCartCount > 0);
               return (
                 <button
@@ -1201,30 +1212,6 @@ export default function App() {
               <DesignServiceIcon size={36} />
               <span className="text-[11px] font-bold mt-1 whitespace-nowrap">Desain</span>
             </button>
-          </div>
-
-          {/* Secondary Ride Variants (Jok Luas, 6 kursi) */}
-          <div className="flex items-center gap-2 pb-1.5">
-            {VEHICLE_OPTIONS.filter((v) => v.id === 'jok_luas' || v.id === 'enam_kursi').map(
-              (v) => {
-                const active = selectedVehicle === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => handleSelectVehicle(v.id)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#2E1417] text-white border border-[#E51E2B]/70'
-                        : 'bg-white/[0.04] text-white/65 hover:text-white border border-white/[0.06]'
-                    }`}
-                  >
-                    <VehicleIcon id={v.id} size={18} />
-                    <span>{v.shortName}</span>
-                  </button>
-                );
-              }
-            )}
           </div>
 
           {/* Search trigger ("Mau pergi kemana hari ini?") */}

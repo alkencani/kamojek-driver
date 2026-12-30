@@ -225,7 +225,7 @@ export function AdminDashboard({
     const fromRides: UnifiedOrderRow[] = rideOrders.map((r) => ({
       id: r.id,
       source: 'ride',
-      service: r.vehicleId === 'kurir' ? 'kurir' : r.vehicleId === 'mobil' || r.vehicleId === 'enam_kursi' ? 'mobil' : 'motor',
+      service: r.vehicleId === 'kurir' ? 'kurir' : r.vehicleId === 'mobil' ? 'mobil' : 'motor',
       customerName: 'Pengguna Aplikasi',
       cityOrMeta: `${r.regionName || 'Indonesia'} · Order lokal`,
       detail: `${r.pickup.name} → ${r.destination.name}`,

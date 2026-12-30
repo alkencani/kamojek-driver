@@ -19,11 +19,54 @@ export const INDONESIA_CENTER: Coordinates = {
 export const DEFAULT_INDONESIA_TARIFFS: RegionTariffTable = {
   motor: { baseFare: 5000, perKmRate: 2400, minFare: 8000 },
   mobil: { baseFare: 10000, perKmRate: 4500, minFare: 15000 },
-  jok_luas: { baseFare: 6500, perKmRate: 2700, minFare: 10000 },
-  enam_kursi: { baseFare: 14000, perKmRate: 5500, minFare: 20000 },
   kurir: { baseFare: 7000, perKmRate: 2500, minFare: 9000 },
   food: { baseFare: 5000, perKmRate: 2200, minFare: 7000 },
 };
+
+export const VALID_VEHICLE_IDS: readonly VehicleId[] = ['motor', 'mobil', 'kurir', 'food'];
+
+export function normalizeVehicleId(raw: unknown): VehicleId {
+  if (raw === 'motor' || raw === 'mobil' || raw === 'kurir' || raw === 'food') {
+    return raw;
+  }
+  const str = typeof raw === 'string' ? raw.toLowerCase() : '';
+  if (str.includes('kursi') || str.includes('mobil')) {
+    return 'mobil';
+  }
+  return 'motor';
+}
+
+export function sanitizeTariffOverrides(
+  raw: unknown
+): Record<string, Partial<RegionTariffTable>> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, Partial<RegionTariffTable>> = {};
+  for (const [regionKey, table] of Object.entries(raw as Record<string, unknown>)) {
+    if (!table || typeof table !== 'object') continue;
+    const cleaned: Partial<RegionTariffTable> = {};
+    for (const vid of VALID_VEHICLE_IDS) {
+      const entry = (table as Record<string, unknown>)[vid];
+      if (entry && typeof entry === 'object') {
+        const t = entry as Record<string, unknown>;
+        if (
+          Number.isFinite(Number(t.baseFare)) &&
+          Number.isFinite(Number(t.perKmRate)) &&
+          Number.isFinite(Number(t.minFare))
+        ) {
+          cleaned[vid] = {
+            baseFare: Math.max(0, Number(t.baseFare)),
+            perKmRate: Math.max(0, Number(t.perKmRate)),
+            minFare: Math.max(0, Number(t.minFare)),
+          };
+        }
+      }
+    }
+    if (Object.keys(cleaned).length > 0) {
+      result[regionKey] = cleaned;
+    }
+  }
+  return result;
+}
 
 export const VEHICLE_OPTIONS: VehicleOption[] = [
   {
@@ -62,24 +105,6 @@ export const VEHICLE_OPTIONS: VehicleOption[] = [
     tagline: 'Pesan makan & minum sekitar Anda',
     ...DEFAULT_INDONESIA_TARIFFS.food,
   },
-  {
-    id: 'jok_luas',
-    name: 'Motor Jok Luas',
-    shortName: 'Jok Luas',
-    capacity: 1,
-    etaBaseMin: 3,
-    tagline: 'Lebih lega untuk perjalanan jauh',
-    ...DEFAULT_INDONESIA_TARIFFS.jok_luas,
-  },
-  {
-    id: 'enam_kursi',
-    name: '6 kursi',
-    shortName: '6 kursi',
-    capacity: 6,
-    etaBaseMin: 6,
-    tagline: 'Pas untuk keluarga & rombongan',
-    ...DEFAULT_INDONESIA_TARIFFS.enam_kursi,
-  },
 ];
 
 // Supported regional presets across Indonesia — Timika is just one local option
@@ -94,8 +119,6 @@ export const INDONESIA_REGIONS: RegionCity[] = [
     defaultTariffs: {
       motor: { baseFare: 6000, perKmRate: 2800, minFare: 10000 },
       mobil: { baseFare: 12000, perKmRate: 5000, minFare: 18000 },
-      jok_luas: { baseFare: 7500, perKmRate: 3100, minFare: 12000 },
-      enam_kursi: { baseFare: 16000, perKmRate: 6000, minFare: 25000 },
       kurir: { baseFare: 8000, perKmRate: 2900, minFare: 12000 },
     },
     suggestedPlaces: [
@@ -321,8 +344,6 @@ export const INDONESIA_REGIONS: RegionCity[] = [
     defaultTariffs: {
       motor: { baseFare: 6000, perKmRate: 2600, minFare: 8000 },
       mobil: { baseFare: 12000, perKmRate: 4800, minFare: 16000 },
-      jok_luas: { baseFare: 7500, perKmRate: 2900, minFare: 10000 },
-      enam_kursi: { baseFare: 16000, perKmRate: 5800, minFare: 22000 },
       kurir: { baseFare: 8000, perKmRate: 2800, minFare: 10000 },
     },
     suggestedPlaces: [
@@ -460,6 +481,6 @@ export function calculateRecommendedFare(
 }
 
 export function estimateDurationMinutes(distanceKm: number, vehicleId: VehicleId): number {
-  const avgSpeedKmh = vehicleId === 'mobil' || vehicleId === 'enam_kursi' ? 28 : 32;
+  const avgSpeedKmh = vehicleId === 'mobil' ? 28 : 32;
   return Math.max(3, Math.round((Math.max(0.8, distanceKm) / avgSpeedKmh) * 60));
 }

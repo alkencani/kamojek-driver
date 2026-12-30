@@ -527,7 +527,7 @@ export function MapView({
       return;
     }
 
-    const isCar = selectedVehicle === 'mobil' || selectedVehicle === 'enam_kursi';
+    const isCar = selectedVehicle === 'mobil';
     const startLat = pickup.lat + 0.0042;
     const startLng = pickup.lng - 0.0036;
     const driverLabel = (activeOrder.driverName || 'Driver KamOj').split(' ')[0];
