@@ -13,10 +13,20 @@ import {
   DesignServicePackage,
   EbookCategory,
   EbookItem,
+  VideoCategory,
+  VideoItem,
+  VideoServicePackage,
 } from '../types';
+import { PromoBadge, resolvePromoPricing, resolveRangePromoPricing } from './PromoPrice';
 
 const DESIGN_CATS: Exclude<DesignCategory, 'Semua'>[] = ['WPAP', 'Poster', 'Vektor', 'Stiker'];
 const EBOOK_CATS: Exclude<EbookCategory, 'Semua'>[] = ['Desain', 'Bisnis', 'Tutorial', 'Motivasi'];
+const VIDEO_CATS: Exclude<VideoCategory, 'Semua'>[] = [
+  'Iklan/Promo',
+  'Konten Sosmed',
+  'Profil Usaha',
+  'Animasi Logo',
+];
 const ALL_SERVICES: AdminOrderService[] = [
   'motor',
   'mobil',
@@ -25,6 +35,8 @@ const ALL_SERVICES: AdminOrderService[] = [
   'jual_desain',
   'jasa_desain',
   'jual_ebook',
+  'jual_video',
+  'jasa_video',
 ];
 
 function ModalFrame({
@@ -225,18 +237,34 @@ export function DesignItemFormModal({
 }) {
   const [title, setTitle] = useState(initial?.title || '');
   const [category, setCategory] = useState<Exclude<DesignCategory, 'Semua'>>(initial?.category || 'Poster');
-  const [price, setPrice] = useState(String(initial?.price ?? 50000));
+  const initialPricing = initial
+    ? resolvePromoPricing(initial)
+    : { originalPrice: 75000, effectivePrice: 50000 };
+  const [originalPrice, setOriginalPrice] = useState(String(initialPricing.originalPrice));
+  const [promoPrice, setPromoPrice] = useState(String(initialPricing.effectivePrice));
   const [formatsText, setFormatsText] = useState((initial?.formats || ['PNG', 'PDF']).join(', '));
   const [resolutionNote, setResolutionNote] = useState(initial?.resolutionNote || 'Contoh: 300 DPI siap cetak');
   const [description, setDescription] = useState(initial?.description || '');
   const [active, setActive] = useState(initial?.active !== false);
   const [err, setErr] = useState('');
 
+  const previewDiscount = resolvePromoPricing({
+    price: Number(promoPrice) || 0,
+    originalPrice: Number(originalPrice) || 0,
+    promoPrice: Number(promoPrice) || 0,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numPrice = Number(price);
+    const numOrig = Number(originalPrice);
+    const numPromo = Number(promoPrice);
     if (!title.trim()) return setErr('Judul desain wajib diisi.');
-    if (Number.isNaN(numPrice) || numPrice < 0) return setErr('Harga harus berupa angka >= 0.');
+    if (Number.isNaN(numOrig) || numOrig < 0 || Number.isNaN(numPromo) || numPromo < 0) {
+      return setErr('Harga asli dan harga promo harus berupa angka >= 0.');
+    }
+    if (numPromo > numOrig) {
+      return setErr('Harga promo tidak boleh lebih besar dari harga asli.');
+    }
     const formats = formatsText
       .split(',')
       .map((s) => s.trim().toUpperCase())
@@ -245,7 +273,9 @@ export function DesignItemFormModal({
       id: initial?.id || `dsn-custom-${Date.now()}`,
       title: title.trim(),
       category,
-      price: Math.round(numPrice),
+      price: Math.round(numPromo),
+      originalPrice: Math.round(numOrig),
+      promoPrice: Math.round(numPromo),
       formats: formats.length ? formats : ['PNG'],
       resolutionNote: resolutionNote.trim() || 'Contoh: resolusi tinggi',
       description: description.trim() || 'Katalog contoh produk desain.',
@@ -268,24 +298,34 @@ export function DesignItemFormModal({
           <label className={labelCls}>Judul desain *</label>
           <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Poster Minimalis Kopi" />
         </div>
+        <div>
+          <label className={labelCls}>Kategori</label>
+          <select
+            className={inputCls}
+            value={category}
+            onChange={(e) => setCategory(e.target.value as Exclude<DesignCategory, 'Semua'>)}
+          >
+            {DESIGN_CATS.map((c) => (
+              <option key={c} value={c} className="bg-[#1A1A1A]">{c}</option>
+            ))}
+          </select>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Kategori</label>
-            <select
-              className={inputCls}
-              value={category}
-              onChange={(e) => setCategory(e.target.value as Exclude<DesignCategory, 'Semua'>)}
-            >
-              {DESIGN_CATS.map((c) => (
-                <option key={c} value={c} className="bg-[#1A1A1A]">{c}</option>
-              ))}
-            </select>
+            <label className={labelCls}>Harga Asli (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={originalPrice} onChange={(e) => setOriginalPrice(e.target.value)} />
           </div>
           <div>
-            <label className={labelCls}>Harga (Rp) *</label>
-            <input className={inputCls} type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <label className={labelCls}>Harga Promo (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={promoPrice} onChange={(e) => setPromoPrice(e.target.value)} />
           </div>
         </div>
+        {previewDiscount.hasPromo && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#242424] border border-white/[0.06] text-xs">
+            <span className="text-white/65">Pratinjau label diskon</span>
+            <PromoBadge percent={previewDiscount.discountPercent} />
+          </div>
+        )}
         <div>
           <label className={labelCls}>Format file (pisahkan koma)</label>
           <input className={inputCls} value={formatsText} onChange={(e) => setFormatsText(e.target.value)} placeholder="PNG, PDF, AI" />
@@ -326,6 +366,12 @@ export function ServiceFormModal({
   onSave: (pkg: DesignServicePackage) => void;
 }) {
   const [title, setTitle] = useState(initial?.title || '');
+  const [originalPriceMin, setOriginalPriceMin] = useState(
+    String(initial?.originalPriceMin ?? initial?.priceMin ?? 150000)
+  );
+  const [originalPriceMax, setOriginalPriceMax] = useState(
+    String(initial?.originalPriceMax ?? initial?.priceMax ?? 400000)
+  );
   const [priceMin, setPriceMin] = useState(String(initial?.priceMin ?? 100000));
   const [priceMax, setPriceMax] = useState(String(initial?.priceMax ?? 300000));
   const [etaDays, setEtaDays] = useState(initial?.etaDays || '2–3 hari');
@@ -334,20 +380,39 @@ export function ServiceFormModal({
   const [active, setActive] = useState(initial?.active !== false);
   const [err, setErr] = useState('');
 
+  const rangePreview = resolveRangePromoPricing({
+    priceMin: Number(priceMin) || 0,
+    priceMax: Number(priceMax) || 0,
+    originalPriceMin: Number(originalPriceMin) || 0,
+    originalPriceMax: Number(originalPriceMax) || 0,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const min = Number(priceMin);
     const max = Number(priceMax);
+    const oMin = Number(originalPriceMin);
+    const oMax = Number(originalPriceMax);
     if (!title.trim()) return setErr('Nama paket jasa wajib diisi.');
-    if (Number.isNaN(min) || min < 0 || Number.isNaN(max) || max < 0) {
+    if (
+      Number.isNaN(min) || min < 0 || Number.isNaN(max) || max < 0 ||
+      Number.isNaN(oMin) || oMin < 0 || Number.isNaN(oMax) || oMax < 0
+    ) {
       return setErr('Kisaran harga harus berupa angka >= 0.');
     }
-    if (max < min) return setErr('Harga maksimum tidak boleh lebih kecil dari minimum.');
+    if (max < min || oMax < oMin) {
+      return setErr('Harga maksimum tidak boleh lebih kecil dari minimum.');
+    }
+    if (min > oMin || max > oMax) {
+      return setErr('Harga promo tidak boleh lebih besar dari harga asli.');
+    }
     onSave({
       id: initial?.id || `svc-${Date.now()}`,
       title: title.trim(),
       priceMin: Math.round(min),
       priceMax: Math.round(max),
+      originalPriceMin: Math.round(oMin),
+      originalPriceMax: Math.round(oMax),
       etaDays: etaDays.trim() || '1–3 hari',
       deliverables: deliverables.trim() || 'Contoh: file digital',
       description: description.trim() || 'Paket jasa desain contoh.',
@@ -369,14 +434,30 @@ export function ServiceFormModal({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Harga min (Rp) *</label>
+            <label className={labelCls}>Harga Asli min (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={originalPriceMin} onChange={(e) => setOriginalPriceMin(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Harga Asli maks (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={originalPriceMax} onChange={(e) => setOriginalPriceMax(e.target.value)} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Harga Promo min (Rp) *</label>
             <input className={inputCls} type="number" min="0" value={priceMin} onChange={(e) => setPriceMin(e.target.value)} />
           </div>
           <div>
-            <label className={labelCls}>Harga maks (Rp) *</label>
+            <label className={labelCls}>Harga Promo maks (Rp) *</label>
             <input className={inputCls} type="number" min="0" value={priceMax} onChange={(e) => setPriceMax(e.target.value)} />
           </div>
         </div>
+        {rangePreview.hasPromo && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#242424] border border-white/[0.06] text-xs">
+            <span className="text-white/65">Pratinjau label diskon</span>
+            <PromoBadge percent={rangePreview.discountPercent} />
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={labelCls}>Estimasi pengerjaan</label>
@@ -422,18 +503,34 @@ export function EbookFormModal({
   const [author, setAuthor] = useState(initial?.author || '');
   const [category, setCategory] = useState<Exclude<EbookCategory, 'Semua'>>(initial?.category || 'Desain');
   const [pages, setPages] = useState(String(initial?.pages ?? 60));
-  const [price, setPrice] = useState(String(initial?.price ?? 45000));
+  const initialPricing = initial
+    ? resolvePromoPricing(initial)
+    : { originalPrice: 65000, effectivePrice: 45000 };
+  const [originalPrice, setOriginalPrice] = useState(String(initialPricing.originalPrice));
+  const [promoPrice, setPromoPrice] = useState(String(initialPricing.effectivePrice));
   const [formatsText, setFormatsText] = useState((initial?.formats || ['PDF', 'EPUB']).join(', '));
   const [synopsis, setSynopsis] = useState(initial?.synopsis || '');
   const [active, setActive] = useState(initial?.active !== false);
   const [err, setErr] = useState('');
 
+  const previewDiscount = resolvePromoPricing({
+    price: Number(promoPrice) || 0,
+    originalPrice: Number(originalPrice) || 0,
+    promoPrice: Number(promoPrice) || 0,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numPrice = Number(price);
+    const numOrig = Number(originalPrice);
+    const numPromo = Number(promoPrice);
     const numPages = Math.max(1, Number(pages) || 1);
     if (!title.trim()) return setErr('Judul ebook wajib diisi.');
-    if (Number.isNaN(numPrice) || numPrice < 0) return setErr('Harga harus berupa angka >= 0.');
+    if (Number.isNaN(numOrig) || numOrig < 0 || Number.isNaN(numPromo) || numPromo < 0) {
+      return setErr('Harga asli dan harga promo harus berupa angka >= 0.');
+    }
+    if (numPromo > numOrig) {
+      return setErr('Harga promo tidak boleh lebih besar dari harga asli.');
+    }
     const formats = formatsText
       .split(',')
       .map((s) => s.trim().toUpperCase())
@@ -445,7 +542,9 @@ export function EbookFormModal({
       category,
       pages: Math.round(numPages),
       formats: formats.length ? formats : ['PDF'],
-      price: Math.round(numPrice),
+      price: Math.round(numPromo),
+      originalPrice: Math.round(numOrig),
+      promoPrice: Math.round(numPromo),
       synopsis: synopsis.trim() || 'Ringkasan contoh ebook yang ditambahkan dari panel admin.',
       previewPages: initial?.previewPages || [
         {
@@ -494,17 +593,29 @@ export function EbookFormModal({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Harga (Rp) *</label>
-            <input className={inputCls} type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <label className={labelCls}>Harga Asli (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={originalPrice} onChange={(e) => setOriginalPrice(e.target.value)} />
           </div>
+          <div>
+            <label className={labelCls}>Harga Promo (Rp) *</label>
+            <input className={inputCls} type="number" min="0" value={promoPrice} onChange={(e) => setPromoPrice(e.target.value)} />
+          </div>
+        </div>
+        {previewDiscount.hasPromo && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#242424] border border-white/[0.06] text-xs">
+            <span className="text-white/65">Pratinjau label diskon</span>
+            <PromoBadge percent={previewDiscount.discountPercent} />
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelCls}>Jumlah halaman</label>
             <input className={inputCls} type="number" min="1" value={pages} onChange={(e) => setPages(e.target.value)} />
           </div>
-        </div>
-        <div>
-          <label className={labelCls}>Format (pisahkan koma)</label>
-          <input className={inputCls} value={formatsText} onChange={(e) => setFormatsText(e.target.value)} placeholder="PDF, EPUB" />
+          <div>
+            <label className={labelCls}>Format (pisahkan koma)</label>
+            <input className={inputCls} value={formatsText} onChange={(e) => setFormatsText(e.target.value)} placeholder="PDF, EPUB" />
+          </div>
         </div>
         <div>
           <label className={labelCls}>Sinopsis singkat</label>
@@ -630,6 +741,405 @@ export function PromoFormModal({
           </button>
           <button type="submit" className="flex-1 min-h-[46px] rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white">
             Simpan Promo
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function VideoItemFormModal({
+  initial,
+  onClose,
+  onSave,
+}: {
+  initial: VideoItem | null;
+  onClose: () => void;
+  onSave: (video: VideoItem) => void;
+}) {
+  const [title, setTitle] = useState(initial?.title || '');
+  const [category, setCategory] = useState<Exclude<VideoCategory, 'Semua'>>(
+    initial?.category || 'Iklan/Promo'
+  );
+  const [duration, setDuration] = useState(initial?.duration || '00:30');
+  const [resolution, setResolution] = useState(initial?.resolution || '1080p');
+  const [formatsText, setFormatsText] = useState((initial?.formats || ['MP4']).join(', '));
+  const initialPricing = initial
+    ? resolvePromoPricing(initial)
+    : { originalPrice: 120000, effectivePrice: 85000 };
+  const [originalPrice, setOriginalPrice] = useState(String(initialPricing.originalPrice));
+  const [promoPrice, setPromoPrice] = useState(String(initialPricing.effectivePrice));
+  const [description, setDescription] = useState(initial?.description || '');
+  const [active, setActive] = useState(initial?.active !== false);
+  const [err, setErr] = useState('');
+
+  const previewDiscount = resolvePromoPricing({
+    price: Number(promoPrice) || 0,
+    originalPrice: Number(originalPrice) || 0,
+    promoPrice: Number(promoPrice) || 0,
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numOrig = Number(originalPrice);
+    const numPromo = Number(promoPrice);
+    if (!title.trim()) return setErr('Judul video wajib diisi.');
+    if (Number.isNaN(numOrig) || numOrig < 0 || Number.isNaN(numPromo) || numPromo < 0) {
+      return setErr('Harga asli dan harga promo harus berupa angka >= 0.');
+    }
+    if (numPromo > numOrig) {
+      return setErr('Harga promo tidak boleh lebih besar dari harga asli.');
+    }
+    const formats = formatsText
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const defaultVariant =
+      category === 'Iklan/Promo'
+        ? 'iklan_flash'
+        : category === 'Konten Sosmed'
+          ? 'sosmed_reels'
+          : category === 'Profil Usaha'
+            ? 'profil_umkm'
+            : 'logo_reveal';
+    onSave({
+      id: initial?.id || `vid-custom-${Date.now()}`,
+      title: title.trim(),
+      category,
+      duration: duration.trim() || '00:30',
+      resolution: resolution.trim() || '1080p',
+      formats: formats.length ? formats : ['MP4'],
+      price: Math.round(numPromo),
+      originalPrice: Math.round(numOrig),
+      promoPrice: Math.round(numPromo),
+      description: description.trim() || 'Video contoh siap pakai yang ditambahkan dari Admin.',
+      artVariant: initial?.artVariant || defaultVariant,
+      sceneLabels: initial?.sceneLabels || [
+        'Adegan 1 · Pembuka visual (contoh)',
+        'Adegan 2 · Sorotan utama & teks',
+        'Adegan 3 · Penutup & ajakan aksi',
+      ],
+      active,
+      isSample: true,
+    });
+  };
+
+  return (
+    <ModalFrame
+      title={initial ? 'Edit Produk Video' : 'Tambah Produk Video'}
+      subtitle="Terhubung ke katalog Jual Video pengguna (lokal)"
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+        <div>
+          <label className={labelCls}>Judul video *</label>
+          <input
+            className={inputCls}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Contoh: Video Promo Kuliner 30 Detik"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Kategori</label>
+            <select
+              className={inputCls}
+              value={category}
+              onChange={(e) => setCategory(e.target.value as Exclude<VideoCategory, 'Semua'>)}
+            >
+              {VIDEO_CATS.map((c) => (
+                <option key={c} value={c} className="bg-[#1A1A1A]">
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Durasi contoh</label>
+            <input
+              className={inputCls}
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+              placeholder="00:30"
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Harga Asli (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={originalPrice}
+              onChange={(e) => setOriginalPrice(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Harga Promo (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={promoPrice}
+              onChange={(e) => setPromoPrice(e.target.value)}
+            />
+          </div>
+        </div>
+        {previewDiscount.hasPromo && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#242424] border border-white/[0.06] text-xs">
+            <span className="text-white/65">Pratinjau label diskon</span>
+            <PromoBadge percent={previewDiscount.discountPercent} />
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Resolusi contoh</label>
+            <input
+              className={inputCls}
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value)}
+              placeholder="1080p / 4K"
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Format (pisahkan koma)</label>
+            <input
+              className={inputCls}
+              value={formatsText}
+              onChange={(e) => setFormatsText(e.target.value)}
+              placeholder="MP4, MOV"
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Deskripsi singkat</label>
+          <textarea
+            className={`${inputCls} py-2.5 resize-none`}
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <label className="flex items-center justify-between p-3 rounded-xl bg-[#242424] cursor-pointer">
+          <span className="text-xs font-semibold text-white">
+            Tampilkan di aplikasi pengguna (Aktif)
+          </span>
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+            className="w-4 h-4 accent-[#E51E2B]"
+          />
+        </label>
+        {err && <p className="text-xs text-[#FF6B74] font-medium">{err}</p>}
+        <div className="flex gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[46px] px-5 rounded-xl bg-[#2A2A2A] text-sm font-bold text-white"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            className="flex-1 min-h-[46px] rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white"
+          >
+            Simpan Video
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function VideoServiceFormModal({
+  initial,
+  onClose,
+  onSave,
+}: {
+  initial: VideoServicePackage | null;
+  onClose: () => void;
+  onSave: (pkg: VideoServicePackage) => void;
+}) {
+  const [title, setTitle] = useState(initial?.title || '');
+  const [originalPriceMin, setOriginalPriceMin] = useState(
+    String(initial?.originalPriceMin ?? initial?.priceMin ?? 250000)
+  );
+  const [originalPriceMax, setOriginalPriceMax] = useState(
+    String(initial?.originalPriceMax ?? initial?.priceMax ?? 600000)
+  );
+  const [priceMin, setPriceMin] = useState(String(initial?.priceMin ?? 175000));
+  const [priceMax, setPriceMax] = useState(String(initial?.priceMax ?? 420000));
+  const [etaDays, setEtaDays] = useState(initial?.etaDays || '2–4 hari');
+  const [deliverables, setDeliverables] = useState(
+    initial?.deliverables || 'Contoh: MP4 1080p siap unggah'
+  );
+  const [description, setDescription] = useState(initial?.description || '');
+  const [active, setActive] = useState(initial?.active !== false);
+  const [err, setErr] = useState('');
+
+  const rangePreview = resolveRangePromoPricing({
+    priceMin: Number(priceMin) || 0,
+    priceMax: Number(priceMax) || 0,
+    originalPriceMin: Number(originalPriceMin) || 0,
+    originalPriceMax: Number(originalPriceMax) || 0,
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const min = Number(priceMin);
+    const max = Number(priceMax);
+    const oMin = Number(originalPriceMin);
+    const oMax = Number(originalPriceMax);
+    if (!title.trim()) return setErr('Nama paket jasa video wajib diisi.');
+    if (
+      Number.isNaN(min) || min < 0 || Number.isNaN(max) || max < 0 ||
+      Number.isNaN(oMin) || oMin < 0 || Number.isNaN(oMax) || oMax < 0
+    ) {
+      return setErr('Kisaran harga harus berupa angka >= 0.');
+    }
+    if (max < min || oMax < oMin) {
+      return setErr('Harga maksimum tidak boleh lebih kecil dari minimum.');
+    }
+    if (min > oMin || max > oMax) {
+      return setErr('Harga promo tidak boleh lebih besar dari harga asli.');
+    }
+    onSave({
+      id: initial?.id || `vsvc-${Date.now()}`,
+      title: title.trim(),
+      priceMin: Math.round(min),
+      priceMax: Math.round(max),
+      originalPriceMin: Math.round(oMin),
+      originalPriceMax: Math.round(oMax),
+      etaDays: etaDays.trim() || '2–4 hari',
+      deliverables: deliverables.trim() || 'Contoh: MP4 1080p',
+      description: description.trim() || 'Paket jasa video contoh.',
+      active,
+      isSample: true,
+    });
+  };
+
+  return (
+    <ModalFrame
+      title={initial ? 'Edit Paket Jasa Video' : 'Tambah Paket Jasa Video'}
+      subtitle="Terhubung ke form Jasa Video pengguna (lokal)"
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+        <div>
+          <label className={labelCls}>Nama paket jasa video *</label>
+          <input
+            className={inputCls}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Contoh: Video Iklan Produk"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Harga Asli min (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={originalPriceMin}
+              onChange={(e) => setOriginalPriceMin(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Harga Asli maks (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={originalPriceMax}
+              onChange={(e) => setOriginalPriceMax(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Harga Promo min (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={priceMin}
+              onChange={(e) => setPriceMin(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Harga Promo maks (Rp) *</label>
+            <input
+              className={inputCls}
+              type="number"
+              min="0"
+              value={priceMax}
+              onChange={(e) => setPriceMax(e.target.value)}
+            />
+          </div>
+        </div>
+        {rangePreview.hasPromo && (
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#242424] border border-white/[0.06] text-xs">
+            <span className="text-white/65">Pratinjau label diskon</span>
+            <PromoBadge percent={rangePreview.discountPercent} />
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Estimasi pengerjaan</label>
+            <input
+              className={inputCls}
+              value={etaDays}
+              onChange={(e) => setEtaDays(e.target.value)}
+              placeholder="2–4 hari"
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Hasil file contoh</label>
+            <input
+              className={inputCls}
+              value={deliverables}
+              onChange={(e) => setDeliverables(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Deskripsi singkat</label>
+          <textarea
+            className={`${inputCls} py-2.5 resize-none`}
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <label className="flex items-center justify-between p-3 rounded-xl bg-[#242424] cursor-pointer">
+          <span className="text-xs font-semibold text-white">
+            Tampilkan di aplikasi pengguna (Aktif)
+          </span>
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+            className="w-4 h-4 accent-[#E51E2B]"
+          />
+        </label>
+        {err && <p className="text-xs text-[#FF6B74] font-medium">{err}</p>}
+        <div className="flex gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[46px] px-5 rounded-xl bg-[#2A2A2A] text-sm font-bold text-white"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            className="flex-1 min-h-[46px] rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white"
+          >
+            Simpan Paket
           </button>
         </div>
       </form>

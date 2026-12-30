@@ -16,6 +16,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Desain',
     pages: 84,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 75000,
+    promoPrice: 49000,
     price: 49000,
     coverUrl: '/src/assets/images/kamoj_ebook_desain_grid_1798613496980.jpg',
     synopsis:
@@ -55,6 +57,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Desain',
     pages: 96,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 89000,
+    promoPrice: 59000,
     price: 59000,
     coverUrl: '/src/assets/images/kamoj_ebook_desain_wpap_1798613498122.jpg',
     synopsis:
@@ -86,6 +90,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Bisnis',
     pages: 112,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 80000,
+    promoPrice: 55000,
     price: 55000,
     coverUrl: '/src/assets/images/kamoj_ebook_bisnis_growth_1798613496888.jpg',
     synopsis:
@@ -117,6 +123,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Bisnis',
     pages: 78,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 69000,
+    promoPrice: 45000,
     price: 45000,
     coverUrl: '/src/assets/images/kamoj_ebook_bisnis_network_1798613498693.jpg',
     synopsis:
@@ -148,6 +156,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Tutorial',
     pages: 90,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 79000,
+    promoPrice: 52000,
     price: 52000,
     coverUrl: '/src/assets/images/kamoj_ebook_tutorial_vector_1798613499206.jpg',
     synopsis:
@@ -179,6 +189,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Tutorial',
     pages: 64,
     formats: ['PDF'],
+    originalPrice: 59000,
+    promoPrice: 39000,
     price: 39000,
     svgCoverId: 'workflow',
     synopsis:
@@ -209,6 +221,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Motivasi',
     pages: 72,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 55000,
+    promoPrice: 35000,
     price: 35000,
     coverUrl: '/src/assets/images/kamoj_ebook_motivasi_horizon_1798613498245.jpg',
     synopsis:
@@ -240,6 +254,8 @@ export const EBOOK_CATALOG: EbookItem[] = [
     category: 'Motivasi',
     pages: 68,
     formats: ['PDF', 'EPUB'],
+    originalPrice: 58000,
+    promoPrice: 38000,
     price: 38000,
     svgCoverId: 'ridge',
     synopsis:

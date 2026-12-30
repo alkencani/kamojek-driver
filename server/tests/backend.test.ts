@@ -16,7 +16,9 @@ import { createOrderSchema, registerSchema } from '../validation.ts';
 function makeTestConfig(): ServerConfig {
   return {
     port: 0,
+    host: '127.0.0.1',
     nodeEnv: 'test',
+    appVersion: '1.0.0',
     databaseUrl: '',
     jwtSecret: 'test-only-signing-key-not-used-in-production-32bytes',
     jwtExpiresIn: '1h',

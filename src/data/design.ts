@@ -44,6 +44,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-wpap-01',
     title: 'WPAP Potret Urban Kacamata',
     category: 'WPAP',
+    originalPrice: 110000,
+    promoPrice: 75000,
     price: 75000,
     description:
       'Karya pop-art geometris contoh bernuansa hitam, putih, dan merah khas KamOj. Cocok untuk cetak kanvas, avatar profil, atau pajangan ruang kerja.',
@@ -57,6 +59,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-wpap-02',
     title: 'WPAP Pengendara Klasik 42',
     category: 'WPAP',
+    originalPrice: 125000,
+    promoPrice: 85000,
     price: 85000,
     description:
       'Ilustrasi WPAP dinamis pengendara motor bernuansa balap merah-putih-hitam. Katalog contoh siap diganti dengan karya asli pemilik.',
@@ -70,6 +74,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-poster-01',
     title: 'Poster Geometris Merah Brutalis',
     category: 'Poster',
+    originalPrice: 89000,
+    promoPrice: 60000,
     price: 60000,
     description:
       'Desain poster dinding gaya Swiss kontras tinggi dengan aksen lingkaran merah dan garis kecepatan putih. Cocok untuk dekorasi kafe atau studio.',
@@ -83,6 +89,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-poster-02',
     title: 'Poster Tangga Halftone Editorial',
     category: 'Poster',
+    originalPrice: 95000,
+    promoPrice: 65000,
     price: 65000,
     description:
       'Poster monokrom halftone dengan sorotan lampu diagonal dan tebasan merah tegas. Data contoh untuk katalog Jual Desain KamOjek.',
@@ -96,6 +104,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-vektor-01',
     title: 'Vektor Emblem Elang Heksagon',
     category: 'Vektor',
+    originalPrice: 140000,
+    promoPrice: 95000,
     price: 95000,
     description:
       'Maskot vektor simetris elang geometris dalam bingkai heksagon merah-putih. Ideal untuk referensi logo tim, komunitas, atau apparel.',
@@ -109,6 +119,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-vektor-02',
     title: 'Vektor Simbol Petir Kompas',
     category: 'Vektor',
+    originalPrice: 115000,
+    promoPrice: 80000,
     price: 80000,
     description:
       'Ikon vektor minimalis gabungan bintang kompas dan sayap petir kecepatan. Cocok sebagai inspirasi identitas brand kurir atau olahraga.',
@@ -122,6 +134,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-stiker-01',
     title: 'Paket Stiker Jalanan Nusantara',
     category: 'Stiker',
+    originalPrice: 60000,
+    promoPrice: 40000,
     price: 40000,
     description:
       'Set contoh 6 stiker die-cut tema jalanan, helm, kompas, dan petir bergaya tinta hitam-putih-merah dengan garis potong siap cetak.',
@@ -135,6 +149,8 @@ export const DESIGN_CATALOG: DesignItem[] = [
     id: 'dsn-stiker-02',
     title: 'Paket Stiker Simbol & Kreatif',
     category: 'Stiker',
+    originalPrice: 65000,
+    promoPrice: 45000,
     price: 45000,
     description:
       'Set contoh 6 stiker die-cut bernuansa studio desain (pena vektor, kuas, bintang, kacamata, kopi, dan badge) untuk laptop atau helm.',
@@ -150,6 +166,8 @@ export const DESIGN_SERVICE_PACKAGES: DesignServicePackage[] = [
   {
     id: 'logo',
     title: 'Logo',
+    originalPriceMin: 220000,
+    originalPriceMax: 650000,
     priceMin: 150000,
     priceMax: 500000,
     etaDays: '2–4 hari',
@@ -161,6 +179,8 @@ export const DESIGN_SERVICE_PACKAGES: DesignServicePackage[] = [
   {
     id: 'poster',
     title: 'Poster',
+    originalPriceMin: 110000,
+    originalPriceMax: 280000,
     priceMin: 75000,
     priceMax: 200000,
     etaDays: '1–2 hari',
@@ -172,6 +192,8 @@ export const DESIGN_SERVICE_PACKAGES: DesignServicePackage[] = [
   {
     id: 'wpap_custom',
     title: 'WPAP custom',
+    originalPriceMin: 175000,
+    originalPriceMax: 480000,
     priceMin: 120000,
     priceMax: 350000,
     etaDays: '2–5 hari',
@@ -183,6 +205,8 @@ export const DESIGN_SERVICE_PACKAGES: DesignServicePackage[] = [
   {
     id: 'konten_sosmed',
     title: 'Konten Sosmed',
+    originalPriceMin: 145000,
+    originalPriceMax: 420000,
     priceMin: 100000,
     priceMax: 300000,
     etaDays: '1–3 hari',

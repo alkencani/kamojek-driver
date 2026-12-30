@@ -8,7 +8,9 @@ const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString('hex');
 
 export interface ServerConfig {
   port: number;
+  host: string;
   nodeEnv: string;
+  appVersion: string;
   databaseUrl: string;
   jwtSecret: string;
   jwtExpiresIn: string;
@@ -24,19 +26,39 @@ export function loadConfig(): ServerConfig {
     .map((o) => o.trim())
     .filter((o) => o.length > 0 && o !== '*');
 
+  // Include Railway's auto-provided public domain when available (never wildcard '*')
+  const railwayDomain = (process.env.RAILWAY_PUBLIC_DOMAIN || '').trim();
+  if (railwayDomain) {
+    const railwayOrigin = railwayDomain.startsWith('http')
+      ? railwayDomain
+      : `https://${railwayDomain}`;
+    if (!corsOrigins.includes(railwayOrigin)) {
+      corsOrigins.push(railwayOrigin);
+    }
+  }
+
+  const databaseUrl = (process.env.DATABASE_URL || '').trim();
   const envJwtSecret = (process.env.JWT_SECRET || '').trim();
   const isProd = nodeEnv === 'production';
 
-  if (isProd && envJwtSecret.length < 32) {
+  if (isProd && envJwtSecret && envJwtSecret.length < 32) {
     throw new Error(
       'JWT_SECRET wajib diisi minimal 32 karakter pada mode production.'
     );
   }
 
+  if (isProd && databaseUrl && envJwtSecret.length < 32) {
+    throw new Error(
+      'JWT_SECRET wajib diisi minimal 32 karakter saat DATABASE_URL aktif pada mode production.'
+    );
+  }
+
   return {
     port: Math.max(1, Number(process.env.PORT) || 4000),
+    host: (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0',
     nodeEnv,
-    databaseUrl: (process.env.DATABASE_URL || '').trim(),
+    appVersion: (process.env.npm_package_version || '1.0.0').trim() || '1.0.0',
+    databaseUrl,
     jwtSecret: envJwtSecret || EPHEMERAL_DEV_SECRET,
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
     corsOrigins,

@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { createApp } from './app.ts';
 import { loadConfig, logError, logInfo } from './config.ts';
 import { MemoryRepository } from './repositories/memoryRepository.ts';
@@ -9,41 +11,62 @@ async function start() {
 
   let repo: DataRepository;
   let storageMode: 'postgres' | 'memory';
+  let databaseConfigured = false;
 
   if (config.databaseUrl) {
-    repo = new PostgresRepository(config.databaseUrl);
-    storageMode = 'postgres';
-    const ok = await repo.ping();
-    if (!ok) {
-      logError('Gagal terhubung ke DATABASE_URL. Periksa kredensial PostgreSQL Anda.');
-      process.exit(1);
+    const pgRepo = new PostgresRepository(config.databaseUrl);
+    const ok = await pgRepo.ping();
+    if (ok) {
+      repo = pgRepo;
+      storageMode = 'postgres';
+      databaseConfigured = true;
+    } else {
+      await pgRepo.close().catch(() => {});
+      logError(
+        'Gagal terhubung ke DATABASE_URL — server tetap dijalankan dalam mode simulasi (database: belum_terhubung).'
+      );
+      repo = new MemoryRepository();
+      storageMode = 'memory';
+      databaseConfigured = false;
     }
   } else {
-    if (config.nodeEnv === 'production') {
-      logError('DATABASE_URL wajib diisi pada mode production.');
-      process.exit(1);
-    }
-    logInfo('DATABASE_URL kosong — menjalankan server dev dalam mode in-memory.');
+    logInfo(
+      'DATABASE_URL belum diatur — server berjalan dalam mode simulasi (database: belum_terhubung).'
+    );
     repo = new MemoryRepository();
     storageMode = 'memory';
+    databaseConfigured = false;
   }
 
   if (config.usingEphemeralJwtSecret) {
-    logInfo('JWT_SECRET kosong — memakai secret sementara khusus sesi dev lokal.');
+    logInfo('JWT_SECRET kosong — memakai secret sementara khusus sesi simulasi/dev.');
   }
 
-  const app = createApp({ config, repo, storageMode });
+  const staticDir = path.resolve(process.cwd(), 'dist');
+  const webDistAvailable = fs.existsSync(path.join(staticDir, 'index.html'));
 
-  const server = app.listen(config.port, () => {
-    logInfo('KamOjek API server aktif', {
+  const app = createApp({
+    config,
+    repo,
+    storageMode,
+    databaseConfigured,
+    staticDir,
+  });
+
+  const server = app.listen(config.port, config.host, () => {
+    logInfo('KamOjek server aktif', {
+      host: config.host,
       port: config.port,
+      nodeEnv: config.nodeEnv,
       storageMode,
+      database: databaseConfigured ? 'terhubung' : 'belum_terhubung',
+      webDistAvailable,
       corsOrigins: config.corsOrigins,
     });
   });
 
   const shutdown = async () => {
-    logInfo('Mematikan KamOjek API server...');
+    logInfo('Mematikan KamOjek server...');
     server.close(async () => {
       await repo.close();
       process.exit(0);

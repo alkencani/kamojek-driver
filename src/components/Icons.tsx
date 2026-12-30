@@ -193,3 +193,124 @@ export function QrisBadge() {
     </span>
   );
 }
+
+export const KAMOJ_SOCIAL_LINKS = {
+  whatsapp: 'https://wa.me/628134595671',
+  facebook: 'https://www.facebook.com/profile.php?id=61593517471058',
+  instagram: 'https://www.instagram.com/kamojdesainer',
+} as const;
+
+export function WhatsAppBrandIcon({ size = 36 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="36" height="36" rx="18" fill="#25D366" />
+      <path
+        fill="#FFFFFF"
+        d="M18.02 8.5c-5.23 0-9.48 4.21-9.48 9.4 0 1.66.44 3.27 1.27 4.7L8.5 27.5l5.04-1.31a9.54 9.54 0 0 0 4.48 1.11h.01c5.23 0 9.47-4.22 9.47-9.4 0-2.51-.99-4.88-2.78-6.65a9.47 9.47 0 0 0-6.7-2.75Zm0 17.2h-.01a7.9 7.9 0 0 1-4.01-1.09l-.29-.17-2.99.78.8-2.9-.19-.3a7.77 7.77 0 0 1-1.2-4.12c0-4.3 3.53-7.8 7.89-7.8 2.11 0 4.09.81 5.58 2.29a7.74 7.74 0 0 1 2.31 5.52c0 4.3-3.54 7.79-7.89 7.79Zm4.33-5.84c-.24-.12-1.4-.69-1.62-.77-.22-.08-.38-.12-.54.12-.16.24-.61.77-.75.93-.14.16-.28.18-.51.06-.24-.12-1-.37-1.91-1.17-.71-.62-1.18-1.39-1.32-1.63-.14-.24-.01-.37.11-.48.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.28-.74-1.75-.19-.46-.39-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.83.81-.83 1.97 0 1.16.85 2.29.97 2.45.12.16 1.67 2.54 4.05 3.56.57.24 1.01.39 1.35.5.57.18 1.08.15 1.49.09.45-.07 1.4-.57 1.6-1.12.2-.55.2-1.02.14-1.12-.06-.1-.22-.16-.46-.28Z"
+      />
+    </svg>
+  );
+}
+
+export function FacebookBrandIcon({ size = 36 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="36" height="36" rx="18" fill="#1877F2" />
+      <path
+        fill="#FFFFFF"
+        d="M20.38 28.5v-9.4h3.15l.47-3.66h-3.62v-2.34c0-1.06.3-1.78 1.82-1.78h1.94V8.05c-.34-.05-1.49-.15-2.83-.15-2.8 0-4.72 1.71-4.72 4.85v2.7h-3.17v3.66h3.17v9.39h3.79Z"
+      />
+    </svg>
+  );
+}
+
+export function InstagramBrandIcon({ size = 36 }: { size?: number }) {
+  const gradId = React.useId().replace(/:/g, '');
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <defs>
+        <radialGradient id={gradId} cx="30%" cy="107%" r="150%">
+          <stop offset="0%" stopColor="#FDF497" />
+          <stop offset="10%" stopColor="#FDF497" />
+          <stop offset="45%" stopColor="#FD5949" />
+          <stop offset="60%" stopColor="#D6249F" />
+          <stop offset="90%" stopColor="#285AEB" />
+        </radialGradient>
+      </defs>
+      <rect width="36" height="36" rx="18" fill={`url(#${gradId})`} />
+      <rect x="9.5" y="9.5" width="17" height="17" rx="5" stroke="#FFFFFF" strokeWidth="2.1" />
+      <circle cx="18" cy="18" r="4" stroke="#FFFFFF" strokeWidth="2.1" />
+      <circle cx="22.9" cy="13.1" r="1.25" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+export function SocialLinksRow({
+  size = 20,
+  gapClass = 'gap-3',
+  className = '',
+}: {
+  size?: number;
+  gapClass?: string;
+  className?: string;
+}) {
+  const items = [
+    {
+      href: KAMOJ_SOCIAL_LINKS.whatsapp,
+      label: 'WhatsApp KamOjek',
+      title: 'WhatsApp KamOjek',
+      icon: <WhatsAppBrandIcon size={size} />,
+    },
+    {
+      href: KAMOJ_SOCIAL_LINKS.facebook,
+      label: 'Facebook KamOjek',
+      title: 'Facebook KamOjek',
+      icon: <FacebookBrandIcon size={size} />,
+    },
+    {
+      href: KAMOJ_SOCIAL_LINKS.instagram,
+      label: 'Instagram KamOjek',
+      title: 'Instagram KamOjek',
+      icon: <InstagramBrandIcon size={size} />,
+    },
+  ];
+
+  return (
+    <div className={`flex items-center justify-center ${gapClass} ${className}`.trim()}>
+      {items.map((item) => (
+        <a
+          key={item.label}
+          href={item.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={item.label}
+          title={item.title}
+          className="w-10 h-10 inline-flex items-center justify-center rounded-full hover:bg-white/10 transition-all duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E51E2B]"
+        >
+          {item.icon}
+        </a>
+      ))}
+    </div>
+  );
+}

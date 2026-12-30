@@ -1,0 +1,115 @@
+name: Build KamOjek Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag GitHub Release (default: v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+        type: string
+  push:
+    tags:
+      - 'v*'
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Universal Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Capacitor 7 (AGP 8.7.2 / Gradle 8.11.1 / compileSdk 35) requires Java 21.
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Typecheck & build web app
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Sync web bundle to Android project
+        run: npx cap sync android
+
+      - name: Build universal debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare versioned APK artifact
+        id: apk
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.release_tag || 'v1.0.0' }}"
+          elif [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          case "$TAG" in
+            v*) VER="${TAG#v}" ;;
+            *) VER="$TAG"; TAG="v${TAG}" ;;
+          esac
+          APK_NAME="KamOjek-v${VER}.apk"
+          mkdir -p out-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out-apk/${APK_NAME}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=out-apk/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Universal APK ready: ${APK_NAME}"
+          ls -lh "out-apk/${APK_NAME}"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: KamOjek ${{ steps.apk.outputs.tag }} (Debug Universal APK)
+          body: |
+            APK universal KamOjek (`${{ steps.apk.outputs.apk_name }}`) untuk perangkat Android 7.0+ (API 24+, target API 35).
+
+            **Catatan penting:**
+            - APK ini **debug-signed** untuk instalasi/uji langsung (sideload), **bukan** build rilis Google Play Store.
+            - Satu APK universal (tanpa split ABI) mendukung perangkat ARM64, ARMv7, dan x86_64.
+            - Izin GPS bersifat opsional — aplikasi tetap dapat digunakan dengan memilih kota secara manual.
+          files: ${{ steps.apk.outputs.apk_path }}
+          make_latest: 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

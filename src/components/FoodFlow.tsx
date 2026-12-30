@@ -17,7 +17,6 @@ import {
   Utensils,
   Banknote,
   Wallet,
-  MessageCircle,
   PhoneCall,
   Trash2,
   ChevronRight,
@@ -43,7 +42,7 @@ import {
 } from '../types';
 import { formatDistance, formatRupiah, haversineKm } from '../utils/format';
 import { attachOsmTileLayer } from '../utils/osmTiles';
-import { QrisBadge } from './Icons';
+import { KAMOJ_SOCIAL_LINKS, QrisBadge, WhatsAppBrandIcon } from './Icons';
 
 interface FoodFlowProps {
   deliveryAddress: Place;
@@ -1001,13 +1000,13 @@ export function FoodFlow({
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <a
-                    href="https://wa.me/6281234567890"
+                    href={KAMOJ_SOCIAL_LINKS.whatsapp}
                     target="_blank"
-                    rel="noreferrer"
-                    aria-label="Chat driver"
-                    className="w-10 h-10 rounded-full bg-[#2A2A2A] hover:bg-[#363636] flex items-center justify-center text-[#22C55E]"
+                    rel="noopener noreferrer"
+                    aria-label="WhatsApp KamOjek"
+                    className="w-10 h-10 rounded-full hover:opacity-90 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
                   >
-                    <MessageCircle className="w-4 h-4" />
+                    <WhatsAppBrandIcon size={36} />
                   </a>
                   <a
                     href="tel:081234567890"

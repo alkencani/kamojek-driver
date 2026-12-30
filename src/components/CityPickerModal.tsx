@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { X, Search, MapPin, LocateFixed, Loader2, Check } from 'lucide-react';
+import { X, Search, MapPin, LocateFixed, Loader2, Check, CheckCircle2, Info } from 'lucide-react';
 import { INDONESIA_REGIONS } from '../data/indonesia';
 import { Coordinates, RegionCity } from '../types';
 
 interface CityPickerModalProps {
   activeRegionId: string;
   activeCityLabel: string;
+  autoLocationEnabled: boolean;
+  autoLocationBusy?: boolean;
+  autoLocationError?: string | null;
   onClose: () => void;
-  onUseGps: () => void;
+  onToggleAutoLocation: () => void;
   onSelectPreset: (region: RegionCity) => void;
   onSelectCustomCity: (name: string, province: string, coords: Coordinates) => void;
 }
@@ -23,8 +26,11 @@ interface NominatimCityResult {
 export function CityPickerModal({
   activeRegionId,
   activeCityLabel,
+  autoLocationEnabled,
+  autoLocationBusy = false,
+  autoLocationError = null,
   onClose,
-  onUseGps,
+  onToggleAutoLocation,
   onSelectPreset,
   onSelectCustomCity,
 }: CityPickerModalProps) {
@@ -101,16 +107,50 @@ export function CityPickerModal({
           </button>
         </div>
 
-        {/* GPS shortcut + Search input */}
-        <div className="px-5 pt-4 pb-3 space-y-3 shrink-0">
+        {/* Auto-location orange button + Search input */}
+        <div className="px-5 pt-4 pb-3 space-y-2.5 shrink-0">
           <button
             type="button"
-            onClick={onUseGps}
-            className="w-full min-h-[48px] px-4 rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-bold text-sm flex items-center justify-center gap-2.5 transition-colors active:scale-[0.99]"
+            disabled={autoLocationBusy}
+            onClick={onToggleAutoLocation}
+            aria-pressed={autoLocationEnabled}
+            className={`kamoj-keep-white w-full min-h-[50px] px-4 rounded-2xl text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-md transition-all active:scale-[0.99] disabled:opacity-75 ${
+              autoLocationEnabled
+                ? 'bg-[#16A34A] hover:bg-[#15803D]'
+                : 'bg-[#F97316] hover:bg-[#EA580C]'
+            }`}
           >
-            <LocateFixed className="w-4 h-4 shrink-0" />
-            <span>Deteksi otomatis lewat GPS saya</span>
+            {autoLocationBusy ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+            ) : autoLocationEnabled ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <LocateFixed className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {autoLocationBusy
+                ? 'Mendeteksi lokasi...'
+                : autoLocationEnabled
+                  ? 'Pencarian lokasi otomatis aktif'
+                  : 'Aktifkan pencarian lokasi otomatis'}
+            </span>
           </button>
+
+          {autoLocationEnabled && !autoLocationBusy && (
+            <p className="text-[11px] text-white/55 text-center leading-tight">
+              Ketuk tombol hijau di atas bila ingin mematikan pencarian lokasi otomatis.
+            </p>
+          )}
+
+          {autoLocationError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#F97316]/12 border border-[#F97316]/45 px-3 py-2 text-xs text-white/85 flex items-start gap-2 leading-snug"
+            >
+              <Info className="w-3.5 h-3.5 text-[#F97316] shrink-0 mt-0.5" />
+              <span>{autoLocationError}</span>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 px-4 min-h-[50px] rounded-2xl bg-[#262626] border border-white/10 focus-within:border-[#E51E2B] transition-colors">
             <Search className="w-4 h-4 text-white/55 shrink-0" />

@@ -12,15 +12,12 @@ import {
   MessageSquare,
   ChevronRight,
   Star,
-  MessageCircle,
-  Instagram,
-  Facebook,
   Sun,
   Moon,
 } from 'lucide-react';
 import { SidebarPage, UserProfile } from '../types';
 import { AppTheme } from '../hooks/useTheme';
-import { KamOjekLogo, ServiceLineIcon } from './Icons';
+import { KamOjekLogo, SocialLinksRow, ServiceLineIcon } from './Icons';
 
 interface SidebarDrawerProps {
   open: boolean;
@@ -289,35 +286,7 @@ export function SidebarDrawer({
             {driverOnline ? 'Mode pengemudi (Online)' : 'Mode pengemudi'}
           </button>
 
-          <div className="flex items-center justify-center gap-7 text-white/75">
-            <a
-              href="https://wa.me/6281234567890"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="WhatsApp KamOjek"
-              className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
-            >
-              <MessageCircle className="w-5 h-5" />
-            </a>
-            <a
-              href="https://facebook.com"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Facebook KamOjek"
-              className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
-            >
-              <Facebook className="w-5 h-5" />
-            </a>
-            <a
-              href="https://instagram.com"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Instagram KamOjek"
-              className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
-            >
-              <Instagram className="w-5 h-5" />
-            </a>
-          </div>
+          <SocialLinksRow size={20} gapClass="gap-3" />
         </div>
       </aside>
     </div>

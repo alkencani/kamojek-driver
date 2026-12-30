@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="id" class="dark" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>KamOjek — Ojek, Mobil & Kurir Indonesia</title>
+    <meta name="description" content="Pesan ojek, mobil, dan kurir di seluruh Indonesia dengan sistem tawar harga yang adil, peta GPS real-time, pencarian alamat nasional, dan tarif per wilayah." />
+    <meta property="og:title" content="KamOjek — Ojek, Mobil & Kurir Indonesia" />
+    <meta property="og:description" content="Pesan ojek, mobil, dan kurir di seluruh Indonesia dengan sistem tawar harga yang adil, peta GPS real-time, pencarian alamat nasional, dan tarif per wilayah." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#141414" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('kamoj_theme');
+          var theme =
+            saved === 'light' || saved === 'dark'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          var root = document.documentElement;
+          root.setAttribute('data-theme', theme);
+          root.classList.remove('light', 'dark');
+          root.classList.add(theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#141414');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script type="module" crossorigin src="/assets/index-D7yMVGrW.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Co470TAo.css">
+  </head>
+  <body class="bg-[#111111] text-white antialiased overflow-hidden selection:bg-[#E51E2B] selection:text-white">
+    <div id="root"></div>
+  </body>
+</html>

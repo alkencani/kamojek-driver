@@ -216,9 +216,27 @@ export type DesignCategory = 'Semua' | 'WPAP' | 'Poster' | 'Vektor' | 'Stiker';
 
 export type EbookCategory = 'Semua' | 'Desain' | 'Bisnis' | 'Tutorial' | 'Motivasi';
 
+export type VideoCategory =
+  | 'Semua'
+  | 'Iklan/Promo'
+  | 'Konten Sosmed'
+  | 'Profil Usaha'
+  | 'Animasi Logo';
+
 export type DesignServiceType = 'logo' | 'poster' | 'wpap_custom' | 'konten_sosmed';
 
-export type DesignOrderKind = 'jual_desain' | 'jasa_desain' | 'jual_ebook';
+export type VideoServiceType =
+  | 'video_iklan'
+  | 'profil_usaha'
+  | 'edit_sosmed'
+  | 'animasi_logo';
+
+export type DesignOrderKind =
+  | 'jual_desain'
+  | 'jasa_desain'
+  | 'jual_ebook'
+  | 'jual_video'
+  | 'jasa_video';
 
 export type DesignOrderStatus =
   | 'menunggu_konfirmasi'
@@ -240,6 +258,8 @@ export interface EbookItem {
   pages: number;
   formats: string[];
   price: number;
+  originalPrice?: number;
+  promoPrice?: number;
   synopsis: string;
   previewPages: EbookPreviewPage[];
   coverUrl?: string;
@@ -253,6 +273,8 @@ export interface DesignItem {
   title: string;
   category: Exclude<DesignCategory, 'Semua'>;
   price: number;
+  originalPrice?: number;
+  promoPrice?: number;
   description: string;
   formats: string[];
   resolutionNote: string;
@@ -268,6 +290,49 @@ export interface DesignServicePackage {
   title: string;
   priceMin: number;
   priceMax: number;
+  originalPriceMin?: number;
+  originalPriceMax?: number;
+  etaDays: string;
+  description: string;
+  deliverables: string;
+  active?: boolean;
+  isSample: true;
+}
+
+export type VideoArtVariant =
+  | 'iklan_flash'
+  | 'iklan_produk'
+  | 'sosmed_reels'
+  | 'sosmed_story'
+  | 'profil_kantor'
+  | 'profil_umkm'
+  | 'logo_reveal'
+  | 'logo_stinger';
+
+export interface VideoItem {
+  id: string;
+  title: string;
+  category: Exclude<VideoCategory, 'Semua'>;
+  duration: string;
+  resolution: string;
+  formats: string[];
+  price: number;
+  originalPrice: number;
+  promoPrice: number;
+  description: string;
+  artVariant: VideoArtVariant;
+  sceneLabels: string[];
+  active?: boolean;
+  isSample: true;
+}
+
+export interface VideoServicePackage {
+  id: VideoServiceType | string;
+  title: string;
+  priceMin: number;
+  priceMax: number;
+  originalPriceMin?: number;
+  originalPriceMax?: number;
   etaDays: string;
   description: string;
   deliverables: string;
@@ -284,15 +349,19 @@ export interface DesignOrder {
   categoryLabel: string;
   priceLabel: string;
   numericPrice?: number;
+  originalPrice?: number;
+  discountPercent?: number;
   formats?: string[];
+  duration?: string;
   customerName: string;
   contact: string;
   deadline?: string;
   notes: string;
   designItemId?: string;
   ebookId?: string;
+  videoId?: string;
   pageCount?: number;
-  serviceType?: DesignServiceType | string;
+  serviceType?: DesignServiceType | VideoServiceType | string;
   isSample: true;
 }
 
@@ -303,6 +372,8 @@ export type AdminTab =
   | 'desain'
   | 'jasa'
   | 'ebook'
+  | 'video'
+  | 'jasa_video'
   | 'tarif'
   | 'promo';
 
@@ -315,12 +386,17 @@ export type AdminOrderService =
   | 'food'
   | 'jual_desain'
   | 'jasa_desain'
-  | 'jual_ebook';
+  | 'jual_ebook'
+  | 'jual_video'
+  | 'jasa_video';
 
 export interface AdminSeedOrder {
   id: string;
   createdAt: string;
-  service: Exclude<AdminOrderService, 'jual_desain' | 'jasa_desain' | 'jual_ebook'>;
+  service: Exclude<
+    AdminOrderService,
+    'jual_desain' | 'jasa_desain' | 'jual_ebook' | 'jual_video' | 'jasa_video'
+  >;
   customerName: string;
   city: string;
   routeOrItem: string;

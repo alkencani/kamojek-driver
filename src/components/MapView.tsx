@@ -3,7 +3,6 @@ import L from 'leaflet';
 import {
   ChevronRight,
   LocateFixed,
-  AlertCircle,
   Footprints,
   Plus,
   Minus,
@@ -25,9 +24,9 @@ interface MapViewProps {
   routeCoords: [number, number][];
   isFallbackRoute?: boolean;
   onPickupChange: (place: Place) => void;
-  onEnableLocationClick: () => void;
   onPickupCardClick: () => void;
   onRecenter: () => void;
+  onDraggingChange?: (dragging: boolean) => void;
   walkingDistanceM?: number;
 }
 
@@ -56,9 +55,9 @@ export function MapView({
   routeCoords,
   isFallbackRoute = false,
   onPickupChange,
-  onEnableLocationClick,
   onPickupCardClick,
   onRecenter,
+  onDraggingChange,
   walkingDistanceM,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -73,6 +72,8 @@ export function MapView({
   const driverMarkersRef = useRef<L.Marker[]>([]);
   const cleanupTilesRef = useRef<(() => void) | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
+  const dragGeocodeTimerRef = useRef<number | null>(null);
+  const dragReverseAbortRef = useRef<AbortController | null>(null);
 
   // Track user-initiated pin moves so we don't snap/zoom the map unexpectedly
   const userMovedPinRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
@@ -81,13 +82,77 @@ export function MapView({
   const latestPropsRef = useRef({
     stage,
     activeCityLabel,
+    pickupName: pickup.name,
     onPickupChange,
+    onDraggingChange,
   });
 
-  latestPropsRef.current = { stage, activeCityLabel, onPickupChange };
+  latestPropsRef.current = {
+    stage,
+    activeCityLabel,
+    pickupName: pickup.name,
+    onPickupChange,
+    onDraggingChange,
+  };
 
   const [reverseBusy, setReverseBusy] = useState(false);
   const [isDraggingPin, setIsDraggingPin] = useState(false);
+  const [dragPinPoint, setDragPinPoint] = useState<{ x: number; y: number } | null>(null);
+  const [dragStreetLabel, setDragStreetLabel] = useState<string>('');
+  const [dragCoordsLabel, setDragCoordsLabel] = useState<string>('');
+  const [dragLookupBusy, setDragLookupBusy] = useState(false);
+
+  // Live debounced street lookup while dragging the pickup pin (Nominatim, Indonesia)
+  const scheduleDragLookup = (lat: number, lng: number) => {
+    setDragCoordsLabel(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    if (dragGeocodeTimerRef.current !== null) {
+      window.clearTimeout(dragGeocodeTimerRef.current);
+    }
+    dragGeocodeTimerRef.current = window.setTimeout(async () => {
+      if (dragReverseAbortRef.current) {
+        dragReverseAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      dragReverseAbortRef.current = controller;
+      const timeoutId = window.setTimeout(() => controller.abort(), 4500);
+      setDragLookupBusy(true);
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&accept-language=id&countrycodes=id`;
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error('Reverse geocode failed');
+        const data = await res.json();
+        const addr = data?.address || {};
+        const street =
+          addr.road ||
+          addr.pedestrian ||
+          addr.footway ||
+          addr.neighbourhood ||
+          addr.suburb ||
+          addr.village ||
+          addr.amenity ||
+          data?.name ||
+          '';
+        const sub = addr.suburb || addr.city_district || addr.city || addr.town || '';
+        const label =
+          street && sub && !street.toLowerCase().includes(sub.toLowerCase())
+            ? `${street}, ${sub}`
+            : street || sub || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        if (dragReverseAbortRef.current === controller) {
+          setDragStreetLabel(label);
+        }
+      } catch {
+        if (dragReverseAbortRef.current === controller) {
+          setDragStreetLabel(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (dragReverseAbortRef.current === controller) {
+          setDragLookupBusy(false);
+          dragReverseAbortRef.current = null;
+        }
+      }
+    }, 320);
+  };
 
   // Update pickup coordinates immediately, then reverse geocode via Nominatim (countrycodes=id)
   const commitPickupCoords = async (lat: number, lng: number) => {
@@ -235,6 +300,10 @@ export function MapView({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       observer?.disconnect();
+      if (dragGeocodeTimerRef.current !== null) {
+        window.clearTimeout(dragGeocodeTimerRef.current);
+      }
+      dragReverseAbortRef.current?.abort();
       reverseAbortRef.current?.abort();
       cleanupTilesRef.current?.();
       cleanupTilesRef.current = null;
@@ -294,33 +363,31 @@ export function MapView({
     if (!map) return;
 
     const isEditable = PICKUP_EDITABLE_STAGES.includes(stage);
-    const isCourier = stage === 'courier_map' || stage === 'courier_details';
 
-    // Signature KamOj blue-red draggable pickup pin
-    const badgeColor = '#2563EB';
-    const ringColor = '#E51E2B';
+    // Compact plain blue-red KamOj pickup pin (no car/vehicle/box icon inside)
     const pinHtml = `
-      <div style="display:flex;flex-direction:column;align-items:center;position:relative;width:46px;height:56px;">
-        <div style="width:40px;height:40px;border-radius:999px;background:${ringColor};padding:3px;box-shadow:0 8px 20px rgba(15,23,42,0.38);display:flex;align-items:center;justify-content:center;border:2.5px solid #FFFFFF;">
-          <div style="width:100%;height:100%;border-radius:999px;background:${badgeColor};display:flex;align-items:center;justify-content:center;">
-            ${
-              isCourier
-                ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`
-                : `<div style="width:11px;height:11px;border-radius:999px;background:#FFFFFF;box-shadow:0 0 0 3px rgba(255,255,255,0.28);"></div>`
-            }
+      <div class="kamoj-pin-body" style="display:flex;flex-direction:column;align-items:center;position:relative;width:28px;height:36px;transition:transform 180ms cubic-bezier(0.22,1,0.36,1);">
+        <div style="width:22px;height:22px;border-radius:999px;background:#E51E2B;padding:2.5px;box-shadow:0 4px 12px rgba(15,23,42,0.36);display:flex;align-items:center;justify-content:center;border:1.5px solid #FFFFFF;">
+          <div style="width:100%;height:100%;border-radius:999px;background:#2563EB;display:flex;align-items:center;justify-content:center;">
+            <div style="width:6px;height:6px;border-radius:999px;background:#FFFFFF;"></div>
           </div>
         </div>
-        <div style="width:4px;height:12px;background:#111111;border-radius:999px;margin-top:-2px;box-shadow:0 2px 4px rgba(0,0,0,0.3);"></div>
-        <div style="width:14px;height:5px;border-radius:999px;background:rgba(15,23,42,0.28);margin-top:-1px;"></div>
+        <div style="width:2.5px;height:9px;background:#111111;border-radius:999px;margin-top:-1px;box-shadow:0 1px 3px rgba(0,0,0,0.3);"></div>
+        <div style="width:9px;height:3.5px;border-radius:999px;background:rgba(15,23,42,0.32);margin-top:-0.5px;"></div>
       </div>
     `;
 
     const icon = L.divIcon({
       className: 'kamoj-pickup-pin',
-      iconSize: [46, 56],
-      iconAnchor: [23, 53],
+      iconSize: [28, 36],
+      iconAnchor: [14, 34],
       html: pinHtml,
     });
+
+    const syncDragScreenPos = (marker: L.Marker) => {
+      const pt = map.latLngToContainerPoint(marker.getLatLng());
+      setDragPinPoint({ x: pt.x, y: pt.y });
+    };
 
     if (!pickupMarkerRef.current) {
       const marker = L.marker([pickup.lat, pickup.lng], {
@@ -331,11 +398,36 @@ export function MapView({
       }).addTo(map);
 
       marker.on('dragstart', () => {
+        const ll = marker.getLatLng();
         setIsDraggingPin(true);
+        latestPropsRef.current.onDraggingChange?.(true);
+        const freshName = latestPropsRef.current.pickupName;
+        setDragStreetLabel(freshName && freshName !== 'Memuat alamat...' ? freshName : '');
+        setDragCoordsLabel(`${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`);
+        syncDragScreenPos(marker);
+        const el = marker.getElement()?.querySelector('.kamoj-pin-body') as HTMLElement | null;
+        if (el) el.style.transform = 'translateY(-4px) scale(1.12)';
+      });
+
+      marker.on('drag', () => {
+        const ll = marker.getLatLng();
+        syncDragScreenPos(marker);
+        scheduleDragLookup(ll.lat, ll.lng);
       });
 
       marker.on('dragend', () => {
+        if (dragGeocodeTimerRef.current !== null) {
+          window.clearTimeout(dragGeocodeTimerRef.current);
+          dragGeocodeTimerRef.current = null;
+        }
+        dragReverseAbortRef.current?.abort();
+        dragReverseAbortRef.current = null;
+        setDragLookupBusy(false);
         setIsDraggingPin(false);
+        setDragPinPoint(null);
+        latestPropsRef.current.onDraggingChange?.(false);
+        const el = marker.getElement()?.querySelector('.kamoj-pin-body') as HTMLElement | null;
+        if (el) el.style.transform = '';
         const ll = marker.getLatLng();
         commitPickupCoords(ll.lat, ll.lng);
       });
@@ -601,17 +693,57 @@ export function MapView({
       />
 
       {/* Very light top veil so floating pills stay crisp without darkening the map */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/55 via-white/15 to-transparent z-[400]" />
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/55 via-white/15 to-transparent z-[400] transition-opacity duration-200 ease-out ${
+          isDraggingPin ? 'opacity-0' : 'opacity-100'
+        }`}
+      />
+
+      {/* Live floating street name label following the pickup pin WHILE dragging */}
+      {isDraggingPin && dragPinPoint && (
+        <div
+          className="pointer-events-none absolute z-[800] transition-opacity duration-150 ease-out"
+          style={{
+            left: `${Math.min(
+              Math.max(dragPinPoint.x, 108),
+              Math.max(108, (containerRef.current?.clientWidth || 360) - 108)
+            )}px`,
+            top: `${Math.max(dragPinPoint.y - 46, 16)}px`,
+            transform: 'translate(-50%, -100%)',
+          }}
+        >
+          <div className="max-w-[260px] px-3 py-1.5 rounded-full bg-[#111111]/95 text-white border border-white/20 shadow-[0_8px_22px_rgba(15,23,42,0.38)] flex items-center gap-2 backdrop-blur-md">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                dragLookupBusy ? 'bg-[#E51E2B] animate-pulse' : 'bg-[#2563EB] ring-1 ring-white'
+              }`}
+            />
+            <span className="text-xs font-bold truncate leading-tight">
+              {dragStreetLabel || dragCoordsLabel || 'Geser titik jemput'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Floating Pickup Tooltip Card + "Geser pin jemput" hint */}
       {showHomeOverlays && (
-        <div className="pointer-events-none absolute inset-x-0 top-20 sm:top-24 lg:top-20 flex flex-col items-center gap-1.5 z-[450] px-4 lg:pl-[420px]">
+        <div
+          className={`pointer-events-none absolute inset-x-0 ${
+            stage === 'home'
+              ? 'top-[124px] sm:top-[122px] lg:top-[116px]'
+              : 'top-20 sm:top-24 lg:top-20'
+          } flex flex-col items-center gap-1.5 z-[450] px-4 lg:pl-[420px] transition-opacity duration-200 ease-out ${
+            isDraggingPin ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <button
             type="button"
             onClick={onPickupCardClick}
-            className="pointer-events-auto flex items-center gap-3 bg-[#1A1A1A]/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl border border-white/15 shadow-[0_10px_28px_rgba(15,23,42,0.28)] hover:bg-[#262626] transition-colors max-w-[300px]"
+            className={`${
+              isDraggingPin ? 'pointer-events-none' : 'pointer-events-auto'
+            } flex items-center gap-3 bg-[#1A1A1A]/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl border border-white/15 shadow-[0_10px_28px_rgba(15,23,42,0.28)] hover:bg-[#262626] transition-colors max-w-[300px]`}
           >
-            <span className="w-3.5 h-3.5 rounded-full bg-[#2563EB] ring-2 ring-[#E51E2B] border border-white shrink-0" />
+            <span className="w-3 h-3 rounded-full bg-[#2563EB] ring-2 ring-[#E51E2B] border border-white shrink-0" />
             <div className="text-left min-w-0">
               <div className="text-[11px] text-white/65 leading-tight">
                 Titik penjemputan
@@ -626,11 +758,7 @@ export function MapView({
           {canMovePickupHint && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-[0_4px_14px_rgba(15,23,42,0.16)] text-[11px] font-bold">
               <Move className="w-3 h-3 text-[#2563EB]" />
-              <span>
-                {isDraggingPin
-                  ? 'Lepas pin di titik jemput'
-                  : 'Geser pin jemput atau ketuk peta'}
-              </span>
+              <span>Geser pin jemput atau ketuk peta</span>
             </div>
           )}
 
@@ -645,36 +773,23 @@ export function MapView({
 
       {/* Subtle hint badge on fare_offer screen as well */}
       {stage === 'fare_offer' && (
-        <div className="pointer-events-none absolute top-4 right-16 lg:right-6 z-[450] hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-md text-[11px] font-bold">
+        <div
+          className={`pointer-events-none absolute top-4 right-16 lg:right-6 z-[450] hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-md text-[11px] font-bold transition-opacity duration-200 ease-out ${
+            isDraggingPin ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <Move className="w-3 h-3 text-[#2563EB]" />
           <span>{reverseBusy ? 'Memperbarui alamat...' : 'Geser pin jemput untuk ubah titik'}</span>
         </div>
       )}
 
-      {/* Orange Location Banner when GPS disabled (optional GPS — map stays usable!) */}
-      {stage === 'home' && !locationEnabled && (
-        <div className="absolute inset-x-4 bottom-[320px] sm:bottom-[310px] lg:bottom-8 lg:left-[440px] lg:right-auto lg:w-[320px] z-[460] animate-slide-up">
-          <button
-            type="button"
-            onClick={onEnableLocationClick}
-            className="w-full flex items-center justify-between gap-3 bg-[#E51E2B] hover:bg-[#C81823] text-white font-bold px-4 py-3 rounded-full shadow-[0_10px_26px_rgba(229,30,43,0.38)] border border-white/40 transition-colors min-h-[46px]"
-          >
-            <span className="inline-flex items-center gap-2 text-xs sm:text-sm min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {citySelected
-                  ? `GPS mati · ${activeCityLabel} (ketuk atur)`
-                  : 'Pilih kota / aktifkan GPS'}
-              </span>
-            </span>
-            <ChevronRight className="w-4 h-4 shrink-0" />
-          </button>
-        </div>
-      )}
-
       {/* Zoom +/- and Recenter GPS Floating Controls */}
       {showControls && (
-        <div className="absolute right-3.5 bottom-[380px] sm:bottom-[370px] lg:bottom-10 lg:right-5 z-[455] flex flex-col items-center gap-2">
+        <div
+          className={`absolute right-3.5 bottom-[380px] sm:bottom-[370px] lg:bottom-10 lg:right-5 z-[455] flex flex-col items-center gap-2 transition-opacity duration-200 ease-out ${
+            isDraggingPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
           <div className="flex flex-col rounded-2xl overflow-hidden bg-white/95 backdrop-blur-md border border-black/10 shadow-[0_6px_20px_rgba(15,23,42,0.18)]">
             <button
               type="button"

@@ -14,6 +14,8 @@ export const ADMIN_SERVICE_LABELS: Record<AdminOrderService, string> = {
   jual_desain: 'Jual Desain',
   jasa_desain: 'Jasa Desain',
   jual_ebook: 'Jual Ebook',
+  jual_video: 'Jual Video',
+  jasa_video: 'Jasa Video',
 };
 
 export const ADMIN_ORDER_STATUS_META: Record<
@@ -271,6 +273,16 @@ export const DEFAULT_ADMIN_PROMOS: AdminPromo[] = [
     services: ['jual_ebook'],
     validUntil: '2027-01-20',
     active: false,
+    isSample: true,
+  },
+  {
+    id: 'prm-05',
+    code: 'VIDEO30',
+    title: 'Diskon Template & Jasa Video',
+    discountPercent: 30,
+    services: ['jual_video', 'jasa_video'],
+    validUntil: '2027-03-31',
+    active: true,
     isSample: true,
   },
 ];

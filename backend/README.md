@@ -62,10 +62,12 @@ Catatan: bila `DATABASE_URL` kosong di mode **development**, `npm run server:dev
 ## 5. Daftar Endpoint Utama
 
 ### Publik / Health
-- `GET /api/health` — Cek status server & koneksi database.
+- `GET /` — Menampilkan aplikasi web **KamOjek** (`dist/index.html` hasil build Vite; SPA fallback untuk semua route non-API).
+- `GET /health` dan `GET /api/health` — Mengembalikan JSON health (`status: "ok"`, `nama: "KamOjek"`, `versi`, `database: "terhubung" | "belum_terhubung"`, `mode`, `webAvailable`, `waktu`). Jika `DATABASE_URL` belum diisi/gagal konek, status HTTP tetap `200` dengan `database: "belum_terhubung"` agar web tetap berjalan dalam mode simulasi.
 - `GET /api/tariffs?region=jakarta` — Daftar tarif aktif (`motor`, `mobil`, `kurir`, `food`).
 - `GET /api/products?type=desain|jasa|ebook` — Daftar produk aktif.
 - `GET /api/promos` — Daftar promo aktif yang belum kedaluwarsa.
+- Route `/api/*` yang tidak dikenal selalu mengembalikan `404` JSON Bahasa Indonesia (`{ "error": "Endpoint tidak ditemukan." }`).
 
 ### Auth (Rate-limited)
 - `POST /api/auth/register` — Daftar akun `customer` atau `driver` (role `admin` diblokir dari registrasi publik).
@@ -99,17 +101,47 @@ Catatan: bila `DATABASE_URL` kosong di mode **development**, `npm run server:dev
 
 ---
 
-## 6. Akses Panel Admin Terpisah (`#/admin`)
+## 6. Deploy ke Railway (Satu Service: Web + API)
+File konfigurasi **`railway.json`** sudah tersedia di root repo sehingga Railway langsung menjalankan satu service yang melayani aplikasi web KamOjek (`GET /`) dan API (`/api/...`).
+
+| Pengaturan Railway | Nilai |
+| --- | --- |
+| **Root Directory** | `/` (kosong / root repo) |
+| **Build Command** | `npm run build:prod` *(build Vite `dist/` + bundle server `dist-server/index.js`)* |
+| **Start Command** | `npm start` *(menjalankan `node dist-server/index.js`, listen di `0.0.0.0` dan `process.env.PORT`)* |
+| **Healthcheck Path** | `/health` |
+| **Domain** | Generate Domain di **Settings → Networking** Railway (otomatis diizinkan oleh same-origin CORS & `RAILWAY_PUBLIC_DOMAIN`) |
+
+### Environment Variables di Railway
+**Wajib saat menghubungkan database asli (Production penuh):**
+- `NODE_ENV=production`
+- `DATABASE_URL` — PostgreSQL connection string (mis. Railway Postgres, Supabase, atau Neon).
+- `JWT_SECRET` — string acak minimal 32 karakter (wajib bila `DATABASE_URL` aktif).
+- `CORS_ORIGIN` — opsional bila memakai domain terpisah (pisahkan koma, tanpa `*`). Untuk satu service Railway (domain sama), same-origin sudah diizinkan otomatis.
+
+**Jika database belum terhubung (Mode Simulasi Preview):**
+- Kosongkan `DATABASE_URL` (atau biarkan belum aktif): server **tetap jalan**, `GET /` menampilkan aplikasi web KamOjek dalam mode simulasi lokal, dan `GET /health` serta `GET /api/health` tetap mengembalikan HTTP `200` dengan `status: "ok"` dan `database: "belum_terhubung"`.
+- `PORT` diatur otomatis oleh Railway (jangan di-hardcode).
+
+### Cek Setelah Deploy
+1. Buka `https://<domain-railway>/` → harus tampil aplikasi **KamOjek** (bukan error JSON `Endpoint tidak ditemukan`).
+2. Buka `https://<domain-railway>/health` dan `https://<domain-railway>/api/health` → JSON `status: "ok"`, `nama: "KamOjek"`, `database: "terhubung"` atau `"belum_terhubung"`.
+3. Buka `https://<domain-railway>/api/tidak-ada` → `404` JSON `{ "error": "Endpoint tidak ditemukan." }`.
+4. Buka `https://<domain-railway>/#/admin` → masuk panel Admin terpisah.
+
+---
+
+## 7. Akses Panel Admin Terpisah (`#/admin`)
 Panel Admin **disembunyikan sepenuhnya dari UI customer** — tidak ada tombol, link, atau menu Admin di beranda, sidebar, riwayat, Food, maupun Desain & Ebook.
 
-- **Alamat akses admin:** buka URL aplikasi dengan hash route `#/admin` (contoh: `https://domain-anda.com/#/admin` atau `http://localhost:3000/#/admin`). Path `/admin` juga didukung bila server/host mengarahkan SPA ke `index.html`.
+- **Alamat akses admin:** buka URL aplikasi dengan hash route `#/admin` (contoh: `https://domain-anda.com/#/admin` atau `http://localhost:3000/#/admin`). Path `/admin` juga didukung karena server mengarahkan route non-API ke `dist/index.html`.
 - **Mode Simulasi (saat `VITE_API_URL` kosong):** layar `#/admin` menampilkan login simulasi berlabel jelas *"Simulasi / Contoh — belum terhubung backend/auth nyata"* tanpa password/PIN hardcoded.
 - **Mode Backend Nyata (saat `VITE_API_URL` diisi):** layar `#/admin` menampilkan form Email + Password yang memanggil `POST /api/auth/login` dan **hanya mengizinkan akun dengan `role = 'admin'`**. Token JWT disimpan strictly di memori JS (tidak di `localStorage`).
 - **Keluar:** menekan tombol **Keluar** di dashboard akan menghapus sesi admin, membersihkan route `#/admin`, dan mengembalikan tampilan ke beranda customer yang bersih tanpa tombol Admin.
 
 ---
 
-## 7. Yang Masih Butuh Akun / Keputusan Bos Sebelum Go-Live
+## 8. Yang Masih Butuh Akun / Keputusan Bos Sebelum Go-Live
 1. **Database hosted** (Supabase / Neon / PostgreSQL server).
 2. **Hosting API Node.js** (Railway / Render / Fly.io / VPS / Cloud Run) + domain/HTTPS.
 3. **Payment gateway** (Midtrans / Xendit) untuk pembayaran QRIS/transfer otomatis (tabel `payments` sudah siap tanpa menyimpan data kartu).

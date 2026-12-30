@@ -5,6 +5,8 @@ import {
   Users,
   Briefcase,
   BookOpen,
+  Film,
+  Clapperboard,
   SlidersHorizontal,
   Tag,
   LogOut,
@@ -45,6 +47,8 @@ import {
   RideOrder,
   VehicleId,
   VehicleTariff,
+  VideoItem,
+  VideoServicePackage,
 } from '../types';
 import { formatRupiah, formatShortDate } from '../utils/format';
 import { KamOjekLogo, ServiceLineIcon } from './Icons';
@@ -55,7 +59,10 @@ import {
   EbookFormModal,
   PromoFormModal,
   ServiceFormModal,
+  VideoItemFormModal,
+  VideoServiceFormModal,
 } from './AdminModals';
+import { PromoPriceBlock, ServicePromoRange } from './PromoPrice';
 import { isBackendConfigured, kamojekApi, setAuthToken } from '../lib/api';
 
 interface AdminDashboardProps {
@@ -91,6 +98,12 @@ interface AdminDashboardProps {
   ebookCatalog: EbookItem[];
   onEbookCatalogChange: (next: EbookItem[]) => void;
 
+  videoCatalog: VideoItem[];
+  onVideoCatalogChange: (next: VideoItem[]) => void;
+
+  videoServices: VideoServicePackage[];
+  onVideoServicesChange: (next: VideoServicePackage[]) => void;
+
   defaultTariffs: RegionTariffTable;
   foodServiceFee: number;
   onSaveDefaultTariffs: (table: RegionTariffTable, foodServiceFee: number) => void;
@@ -123,6 +136,8 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'desain', label: 'Produk Desain', icon: <ServiceLineIcon service="desain" size={16} strokeWidth={1.9} accent={false} /> },
   { id: 'jasa', label: 'Jasa Desain', icon: <Briefcase className="w-4 h-4" /> },
   { id: 'ebook', label: 'Ebook', icon: <BookOpen className="w-4 h-4" /> },
+  { id: 'video', label: 'Produk Video', icon: <Film className="w-4 h-4" /> },
+  { id: 'jasa_video', label: 'Jasa Video', icon: <Clapperboard className="w-4 h-4" /> },
   { id: 'tarif', label: 'Harga/Tarif', icon: <SlidersHorizontal className="w-4 h-4" /> },
   { id: 'promo', label: 'Promo', icon: <Tag className="w-4 h-4" /> },
 ];
@@ -170,6 +185,10 @@ export function AdminDashboard({
   onDesignServicesChange,
   ebookCatalog,
   onEbookCatalogChange,
+  videoCatalog,
+  onVideoCatalogChange,
+  videoServices,
+  onVideoServicesChange,
   defaultTariffs,
   foodServiceFee,
   onSaveDefaultTariffs,
@@ -210,6 +229,10 @@ export function AdminDashboard({
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [editingEbook, setEditingEbook] = useState<EbookItem | null>(null);
   const [ebookModalOpen, setEbookModalOpen] = useState(false);
+  const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [editingVideoService, setEditingVideoService] = useState<VideoServicePackage | null>(null);
+  const [videoServiceModalOpen, setVideoServiceModalOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<AdminPromo | null>(null);
   const [promoModalOpen, setPromoModalOpen] = useState(false);
 
@@ -345,7 +368,8 @@ export function AdminDashboard({
       .reduce((sum, o) => sum + o.numericAmount, 0);
     const activeProducts =
       designCatalog.filter((d) => d.active !== false).length +
-      ebookCatalog.filter((e) => e.active !== false).length;
+      ebookCatalog.filter((e) => e.active !== false).length +
+      videoCatalog.filter((v) => v.active !== false).length;
     const activePromos = promos.filter((p) => p.active).length;
 
     return {
@@ -356,7 +380,7 @@ export function AdminDashboard({
       activeProducts,
       activePromos,
     };
-  }, [unifiedOrders, drivers, designCatalog, ebookCatalog, promos]);
+  }, [unifiedOrders, drivers, designCatalog, ebookCatalog, videoCatalog, promos]);
 
   const handleChangeOrderStatus = (row: UnifiedOrderRow, nextStatus: AdminUnifiedOrderStatus) => {
     if (row.source === 'seed') {
@@ -808,7 +832,7 @@ export function AdminDashboard({
                     { label: 'Order aktif', value: String(metrics.activeOrders) },
                     { label: 'Driver online', value: `${metrics.onlineDrivers} / ${drivers.length}` },
                     { label: 'Pendapatan simulasi', value: formatRupiah(metrics.simulatedRevenue) },
-                    { label: 'Produk & Ebook aktif', value: String(metrics.activeProducts) },
+                    { label: 'Produk, Ebook & Video', value: String(metrics.activeProducts) },
                     { label: 'Promo aktif', value: String(metrics.activePromos) },
                   ].map((card) => (
                     <div
@@ -1151,8 +1175,14 @@ export function AdminDashboard({
                               {item.title}
                             </h3>
                           </div>
-                          <div className="text-sm font-extrabold text-white tabular-nums shrink-0">
-                            {formatRupiah(item.price)}
+                          <div className="shrink-0">
+                            <PromoPriceBlock
+                              price={item.price}
+                              originalPrice={item.originalPrice}
+                              promoPrice={item.promoPrice}
+                              size="sm"
+                              align="right"
+                            />
                           </div>
                         </div>
 
@@ -1252,13 +1282,13 @@ export function AdminDashboard({
                               {pkg.title}
                             </h3>
                           </div>
-                          <div className="text-right shrink-0">
-                            <div className="text-xs font-extrabold text-white tabular-nums">
-                              {formatRupiah(pkg.priceMin)}
-                            </div>
-                            <div className="text-[11px] text-white/50 tabular-nums">
-                              s/d {formatRupiah(pkg.priceMax)}
-                            </div>
+                          <div className="shrink-0">
+                            <ServicePromoRange
+                              priceMin={pkg.priceMin}
+                              priceMax={pkg.priceMax}
+                              originalPriceMin={pkg.originalPriceMin}
+                              originalPriceMax={pkg.originalPriceMax}
+                            />
                           </div>
                         </div>
                         <p className="text-xs text-white/65 leading-relaxed">{pkg.description}</p>
@@ -1358,8 +1388,14 @@ export function AdminDashboard({
                             </h3>
                             <div className="text-xs text-white/55 truncate mt-0.5">{ebk.author}</div>
                           </div>
-                          <div className="text-sm font-extrabold text-white tabular-nums shrink-0">
-                            {formatRupiah(ebk.price)}
+                          <div className="shrink-0">
+                            <PromoPriceBlock
+                              price={ebk.price}
+                              originalPrice={ebk.originalPrice}
+                              promoPrice={ebk.promoPrice}
+                              size="sm"
+                              align="right"
+                            />
                           </div>
                         </div>
 
@@ -1410,6 +1446,218 @@ export function AdminDashboard({
                               }
                               className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
                               aria-label={`Hapus ${ebk.title}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 6B. PRODUK VIDEO */}
+            {tab === 'video' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-white/60">
+                    Kelola katalog <strong className="text-white">Jual Video</strong> (data contoh). Harga asli &amp; harga promo langsung tampil di halaman pengguna.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingVideo(null);
+                      setVideoModalOpen(true);
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Video</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {videoCatalog.map((vid) => {
+                    const isActive = vid.active !== false;
+                    return (
+                      <article
+                        key={vid.id}
+                        className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 flex flex-col gap-3"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-white/50 tabular-nums">
+                              Contoh · {vid.category} · {vid.duration} · {vid.formats.join('/')} {vid.resolution}
+                            </div>
+                            <h3 className="text-sm font-extrabold text-white mt-0.5 truncate">
+                              {vid.title}
+                            </h3>
+                          </div>
+                          <div className="shrink-0">
+                            <PromoPriceBlock
+                              price={vid.price}
+                              originalPrice={vid.originalPrice}
+                              promoPrice={vid.promoPrice}
+                              size="sm"
+                              align="right"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onVideoCatalogChange(
+                                videoCatalog.map((v) =>
+                                  v.id === vid.id ? { ...v, active: !isActive } : v
+                                )
+                              );
+                              flashNotice(
+                                `${vid.title} ${!isActive ? 'diaktifkan' : 'dinonaktifkan'}.`
+                              );
+                            }}
+                            className={`text-xs font-bold ${
+                              isActive ? 'text-emerald-400' : 'text-white/45'
+                            }`}
+                          >
+                            {isActive ? 'Aktif (tampil)' : 'Nonaktif (disembunyikan)'}
+                          </button>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVideo(vid);
+                                setVideoModalOpen(true);
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  title: 'Hapus produk video?',
+                                  message: `Video "${vid.title}" akan dihapus dari katalog lokal.`,
+                                  onConfirm: () => {
+                                    onVideoCatalogChange(videoCatalog.filter((v) => v.id !== vid.id));
+                                    setDeleteTarget(null);
+                                    flashNotice(`Video "${vid.title}" dihapus.`);
+                                  },
+                                })
+                              }
+                              className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
+                              aria-label={`Hapus ${vid.title}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 6C. JASA VIDEO */}
+            {tab === 'jasa_video' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-white/60">
+                    Kelola paket <strong className="text-white">Jasa Video</strong> (data contoh). Harga asli &amp; harga promo langsung muncul di form pengguna.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingVideoService(null);
+                      setVideoServiceModalOpen(true);
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Jasa Video</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {videoServices.map((pkg) => {
+                    const isActive = pkg.active !== false;
+                    return (
+                      <article
+                        key={pkg.id}
+                        className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-white/50">
+                              Contoh · Estimasi {pkg.etaDays}
+                            </div>
+                            <h3 className="text-base font-extrabold text-white mt-0.5 truncate">
+                              {pkg.title}
+                            </h3>
+                          </div>
+                          <div className="shrink-0">
+                            <ServicePromoRange
+                              priceMin={pkg.priceMin}
+                              priceMax={pkg.priceMax}
+                              originalPriceMin={pkg.originalPriceMin}
+                              originalPriceMax={pkg.originalPriceMax}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-xs text-white/65 leading-relaxed">{pkg.description}</p>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onVideoServicesChange(
+                                videoServices.map((s) =>
+                                  s.id === pkg.id ? { ...s, active: !isActive } : s
+                                )
+                              );
+                              flashNotice(
+                                `Paket ${pkg.title} ${!isActive ? 'diaktifkan' : 'dinonaktifkan'}.`
+                              );
+                            }}
+                            className={`text-xs font-bold ${
+                              isActive ? 'text-emerald-400' : 'text-white/45'
+                            }`}
+                          >
+                            {isActive ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVideoService(pkg);
+                                setVideoServiceModalOpen(true);
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  title: 'Hapus paket jasa video?',
+                                  message: `Paket "${pkg.title}" akan dihapus dari daftar lokal.`,
+                                  onConfirm: () => {
+                                    onVideoServicesChange(videoServices.filter((s) => s.id !== pkg.id));
+                                    setDeleteTarget(null);
+                                    flashNotice(`Paket "${pkg.title}" dihapus.`);
+                                  },
+                                })
+                              }
+                              className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
+                              aria-label={`Hapus ${pkg.title}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1515,12 +1763,12 @@ export function AdminDashboard({
                   </div>
                 </div>
 
-                {/* Read-only summary for Desain / Jasa / Ebook */}
+                {/* Read-only summary for Desain / Jasa / Ebook / Video */}
                 <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-5 space-y-3">
                   <h3 className="text-sm font-extrabold text-white">
-                    Ringkasan harga Desain, Jasa & Ebook (contoh)
+                    Ringkasan harga Desain, Jasa, Ebook &amp; Video (contoh)
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                     <button
                       type="button"
                       onClick={() => setTab('desain')}
@@ -1531,7 +1779,7 @@ export function AdminDashboard({
                         {formatRupiah(Math.min(...designCatalog.map((d) => d.price), 0))} –{' '}
                         {formatRupiah(Math.max(...designCatalog.map((d) => d.price), 0))}
                       </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah harga →</div>
+                      <div className="text-[#FF6B74] font-semibold">Ubah harga/promo →</div>
                     </button>
                     <button
                       type="button"
@@ -1543,7 +1791,7 @@ export function AdminDashboard({
                         {formatRupiah(Math.min(...designServices.map((s) => s.priceMin), 0))} –{' '}
                         {formatRupiah(Math.max(...designServices.map((s) => s.priceMax), 0))}
                       </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah kisaran →</div>
+                      <div className="text-[#FF6B74] font-semibold">Ubah kisaran/promo →</div>
                     </button>
                     <button
                       type="button"
@@ -1555,7 +1803,31 @@ export function AdminDashboard({
                         {formatRupiah(Math.min(...ebookCatalog.map((e) => e.price), 0))} –{' '}
                         {formatRupiah(Math.max(...ebookCatalog.map((e) => e.price), 0))}
                       </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah harga →</div>
+                      <div className="text-[#FF6B74] font-semibold">Ubah harga/promo →</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('video')}
+                      className="text-left rounded-xl bg-[#222222] hover:bg-[#2A2A2A] p-3.5 space-y-1 transition-colors"
+                    >
+                      <div className="text-white/55">Produk Video ({videoCatalog.length})</div>
+                      <div className="font-extrabold text-white tabular-nums">
+                        {formatRupiah(Math.min(...videoCatalog.map((v) => v.price), 0))} –{' '}
+                        {formatRupiah(Math.max(...videoCatalog.map((v) => v.price), 0))}
+                      </div>
+                      <div className="text-[#FF6B74] font-semibold">Ubah harga/promo →</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('jasa_video')}
+                      className="text-left rounded-xl bg-[#222222] hover:bg-[#2A2A2A] p-3.5 space-y-1 transition-colors"
+                    >
+                      <div className="text-white/55">Jasa Video ({videoServices.length})</div>
+                      <div className="font-extrabold text-white tabular-nums">
+                        {formatRupiah(Math.min(...videoServices.map((s) => s.priceMin), 0))} –{' '}
+                        {formatRupiah(Math.max(...videoServices.map((s) => s.priceMax), 0))}
+                      </div>
+                      <div className="text-[#FF6B74] font-semibold">Ubah kisaran/promo →</div>
                     </button>
                   </div>
                 </div>
@@ -1814,6 +2086,40 @@ export function AdminDashboard({
             );
             setEbookModalOpen(false);
             flashNotice(`Ebook "${ebook.title}" disimpan.`);
+          }}
+        />
+      )}
+
+      {videoModalOpen && (
+        <VideoItemFormModal
+          initial={editingVideo}
+          onClose={() => setVideoModalOpen(false)}
+          onSave={(video) => {
+            const exists = videoCatalog.some((v) => v.id === video.id);
+            onVideoCatalogChange(
+              exists
+                ? videoCatalog.map((v) => (v.id === video.id ? video : v))
+                : [video, ...videoCatalog]
+            );
+            setVideoModalOpen(false);
+            flashNotice(`Video "${video.title}" disimpan.`);
+          }}
+        />
+      )}
+
+      {videoServiceModalOpen && (
+        <VideoServiceFormModal
+          initial={editingVideoService}
+          onClose={() => setVideoServiceModalOpen(false)}
+          onSave={(pkg) => {
+            const exists = videoServices.some((s) => s.id === pkg.id);
+            onVideoServicesChange(
+              exists
+                ? videoServices.map((s) => (s.id === pkg.id ? pkg : s))
+                : [...videoServices, pkg]
+            );
+            setVideoServiceModalOpen(false);
+            flashNotice(`Paket jasa video "${pkg.title}" disimpan.`);
           }}
         />
       )}

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Info,
-  Palette,
   X,
   ChevronRight,
   Calendar,
@@ -12,6 +11,8 @@ import {
   FileText,
   BookOpen,
   ChevronLeft,
+  Play,
+  Film,
 } from 'lucide-react';
 import {
   DESIGN_CATALOG,
@@ -20,6 +21,11 @@ import {
   DESIGN_STATUS_STEPS,
 } from '../data/design';
 import { EBOOK_CATALOG, EBOOK_CATEGORIES } from '../data/ebooks';
+import {
+  VIDEO_CATALOG,
+  VIDEO_CATEGORIES,
+  VIDEO_SERVICE_PACKAGES,
+} from '../data/videos';
 import {
   DesignCategory,
   DesignItem,
@@ -30,12 +36,21 @@ import {
   EbookCategory,
   EbookItem,
   UserProfile,
+  VideoCategory,
+  VideoItem,
+  VideoServicePackage,
 } from '../types';
 import { formatRupiah, formatShortDate } from '../utils/format';
 import { DesignArtworkPreview } from './DesignArtworks';
 import { EbookCoverPreview } from './EbookArtworks';
+import { VideoArtworkPreview, VideoPreviewModal } from './VideoArtworks';
+import {
+  PromoPriceBlock,
+  ServicePromoRange,
+  resolvePromoPricing,
+} from './PromoPrice';
 
-export type DesignTab = 'jual' | 'jasa' | 'ebook' | 'pesanan';
+export type DesignTab = 'jual' | 'jasa' | 'ebook' | 'video' | 'jasa_video' | 'pesanan';
 
 interface DesignFlowProps {
   user: UserProfile;
@@ -43,6 +58,8 @@ interface DesignFlowProps {
   designCatalog?: DesignItem[];
   designServices?: DesignServicePackage[];
   ebookCatalog?: EbookItem[];
+  videoCatalog?: VideoItem[];
+  videoServices?: VideoServicePackage[];
   initialTab?: DesignTab;
   onClose: () => void;
   onCreateDesignOrder: (order: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>) => DesignOrder;
@@ -78,6 +95,8 @@ function getStatusColor(status: DesignOrderStatus): string {
 }
 
 function getOrderKindLabel(kind: DesignOrder['kind']): string {
+  if (kind === 'jual_video') return 'Jual Video';
+  if (kind === 'jasa_video') return 'Jasa Video';
   if (kind === 'jual_ebook') return 'Jual Ebook';
   if (kind === 'jasa_desain') return 'Jasa Desain';
   return 'Jual Desain';
@@ -89,6 +108,8 @@ export function DesignFlow({
   designCatalog,
   designServices,
   ebookCatalog,
+  videoCatalog,
+  videoServices,
   initialTab = 'jual',
   onClose,
   onCreateDesignOrder,
@@ -99,6 +120,7 @@ export function DesignFlow({
   const [activeTab, setActiveTab] = useState<DesignTab>(initialTab);
   const [selectedCategory, setSelectedCategory] = useState<DesignCategory>('Semua');
   const [selectedEbookCategory, setSelectedEbookCategory] = useState<EbookCategory>('Semua');
+  const [selectedVideoCategory, setSelectedVideoCategory] = useState<VideoCategory>('Semua');
 
   const visibleDesignItems = useMemo(
     () => (designCatalog ?? DESIGN_CATALOG).filter((item) => item.active !== false),
@@ -111,6 +133,14 @@ export function DesignFlow({
   const visibleEbooks = useMemo(
     () => (ebookCatalog ?? EBOOK_CATALOG).filter((item) => item.active !== false),
     [ebookCatalog]
+  );
+  const visibleVideos = useMemo(
+    () => (videoCatalog ?? VIDEO_CATALOG).filter((item) => item.active !== false),
+    [videoCatalog]
+  );
+  const visibleVideoServices = useMemo(
+    () => (videoServices ?? VIDEO_SERVICE_PACKAGES).filter((pkg) => pkg.active !== false),
+    [videoServices]
   );
 
   // Purchase modal for "Jual Desain"
@@ -126,6 +156,23 @@ export function DesignFlow({
   const [ebookBuyerName, setEbookBuyerName] = useState(user.name || '');
   const [ebookBuyerContact, setEbookBuyerContact] = useState(user.phone || '');
   const [ebookBuyerNote, setEbookBuyerNote] = useState('');
+
+  // Video player & purchase modals for "Jual Video"
+  const [previewingVideo, setPreviewingVideo] = useState<VideoItem | null>(null);
+  const [buyingVideo, setBuyingVideo] = useState<VideoItem | null>(null);
+  const [videoBuyerName, setVideoBuyerName] = useState(user.name || '');
+  const [videoBuyerContact, setVideoBuyerContact] = useState(user.phone || '');
+  const [videoBuyerNote, setVideoBuyerNote] = useState('');
+
+  // Custom service form for "Jasa Video"
+  const [videoServiceType, setVideoServiceType] = useState<string>(
+    visibleVideoServices[0]?.id || 'video_iklan'
+  );
+  const [vidCustName, setVidCustName] = useState(user.name || '');
+  const [vidBrief, setVidBrief] = useState('');
+  const [vidDeadline, setVidDeadline] = useState('');
+  const [vidContact, setVidContact] = useState(user.phone || '');
+  const [vidFormErrors, setVidFormErrors] = useState<Record<string, string>>({});
 
   // Order detail viewer (after ordering or from history)
   const [viewingOrderId, setViewingOrderId] = useState<string | null>(null);
@@ -150,6 +197,11 @@ export function DesignFlow({
     return visibleEbooks.filter((item) => item.category === selectedEbookCategory);
   }, [selectedEbookCategory, visibleEbooks]);
 
+  const filteredVideos = useMemo(() => {
+    if (selectedVideoCategory === 'Semua') return visibleVideos;
+    return visibleVideos.filter((item) => item.category === selectedVideoCategory);
+  }, [selectedVideoCategory, visibleVideos]);
+
   const activeOrdersCount = useMemo(
     () =>
       designOrders.filter(
@@ -171,6 +223,14 @@ export function DesignFlow({
     [serviceType, visibleServices]
   );
 
+  const selectedVideoServiceObj = useMemo(
+    () =>
+      visibleVideoServices.find((p) => p.id === videoServiceType) ||
+      visibleVideoServices[0] ||
+      VIDEO_SERVICE_PACKAGES[0],
+    [videoServiceType, visibleVideoServices]
+  );
+
   const handleOpenBuyModal = (item: DesignItem) => {
     setSelectedItem(item);
     setBuyerNote('');
@@ -181,12 +241,15 @@ export function DesignFlow({
   const handleConfirmPurchase = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem) return;
+    const pricing = resolvePromoPricing(selectedItem);
     const created = onCreateDesignOrder({
       kind: 'jual_desain',
       title: selectedItem.title,
       categoryLabel: selectedItem.category,
-      priceLabel: formatRupiah(selectedItem.price),
-      numericPrice: selectedItem.price,
+      priceLabel: formatRupiah(pricing.effectivePrice),
+      numericPrice: pricing.effectivePrice,
+      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
       formats: selectedItem.formats,
       customerName: buyerName.trim() || 'Pembeli KamOjek',
       contact: buyerContact.trim() || '-',
@@ -213,12 +276,15 @@ export function DesignFlow({
   const handleConfirmEbookPurchase = (e: React.FormEvent) => {
     e.preventDefault();
     if (!buyingEbook) return;
+    const pricing = resolvePromoPricing(buyingEbook);
     const created = onCreateDesignOrder({
       kind: 'jual_ebook',
       title: buyingEbook.title,
       categoryLabel: buyingEbook.category,
-      priceLabel: formatRupiah(buyingEbook.price),
-      numericPrice: buyingEbook.price,
+      priceLabel: formatRupiah(pricing.effectivePrice),
+      numericPrice: pricing.effectivePrice,
+      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
       formats: buyingEbook.formats,
       pageCount: buyingEbook.pages,
       customerName: ebookBuyerName.trim() || 'Pembeli KamOjek',
@@ -227,6 +293,79 @@ export function DesignFlow({
       ebookId: buyingEbook.id,
     });
     setBuyingEbook(null);
+    setViewingOrderId(created.id);
+    setActiveTab('pesanan');
+  };
+
+  const handleOpenVideoBuy = (video: VideoItem) => {
+    setBuyingVideo(video);
+    setVideoBuyerNote('');
+    if (!videoBuyerName && user.name) setVideoBuyerName(user.name);
+    if (!videoBuyerContact && user.phone) setVideoBuyerContact(user.phone);
+  };
+
+  const handleConfirmVideoPurchase = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!buyingVideo) return;
+    const pricing = resolvePromoPricing(buyingVideo);
+    const created = onCreateDesignOrder({
+      kind: 'jual_video',
+      title: buyingVideo.title,
+      categoryLabel: buyingVideo.category,
+      priceLabel: formatRupiah(pricing.effectivePrice),
+      numericPrice: pricing.effectivePrice,
+      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
+      formats: buyingVideo.formats,
+      duration: buyingVideo.duration,
+      customerName: videoBuyerName.trim() || 'Pembeli KamOjek',
+      contact: videoBuyerContact.trim() || '-',
+      notes: videoBuyerNote.trim(),
+      videoId: buyingVideo.id,
+    });
+    setBuyingVideo(null);
+    setViewingOrderId(created.id);
+    setActiveTab('pesanan');
+  };
+
+  const handleSubmitVideoService = (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (vidCustName.trim().length < 2) {
+      errs.vidCustName = 'Isi nama pemesan minimal 2 karakter.';
+    }
+    if (vidBrief.trim().length < 10) {
+      errs.vidBrief = 'Jelaskan kebutuhan video minimal 10 karakter.';
+    }
+    if (!vidDeadline) {
+      errs.vidDeadline = 'Pilih tanggal deadline yang diinginkan.';
+    } else if (vidDeadline < getTodayIsoDate()) {
+      errs.vidDeadline = 'Tanggal deadline tidak boleh di masa lalu.';
+    }
+    const cleanPhone = vidContact.replace(/[^\d+]/g, '');
+    if (cleanPhone.length < 8) {
+      errs.vidContact = 'Masukkan nomor WhatsApp/kontak yang valid.';
+    }
+    setVidFormErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      onTriggerToast('Lengkapi form terlebih dahulu', 'Periksa kolom yang ditandai merah.');
+      return;
+    }
+    const pkg = selectedVideoServiceObj;
+    const created = onCreateDesignOrder({
+      kind: 'jasa_video',
+      title: `Jasa ${pkg.title}`,
+      categoryLabel: pkg.title,
+      priceLabel: `${formatRupiah(pkg.priceMin)} – ${formatRupiah(pkg.priceMax)}`,
+      customerName: vidCustName.trim(),
+      contact: vidContact.trim(),
+      deadline: vidDeadline,
+      notes: vidBrief.trim(),
+      serviceType: pkg.id,
+    });
+    setVidBrief('');
+    setVidDeadline('');
+    setVidFormErrors({});
     setViewingOrderId(created.id);
     setActiveTab('pesanan');
   };
@@ -294,7 +433,7 @@ export function DesignFlow({
         </button>
         <div className="flex-1 min-w-0">
           <h1 className="text-[17px] font-extrabold tracking-tight text-white truncate leading-tight">
-            Desain & Ebook
+            Desain, Ebook & Video
           </h1>
         </div>
         <button
@@ -321,14 +460,20 @@ export function DesignFlow({
         </button>
       </header>
 
-      {/* SEGMENTED NAVIGATION TABS */}
+      {/* HORIZONTALLY SCROLLABLE 5-TAB BAR */}
       <div className="shrink-0 px-4 pt-3 pb-2 bg-[#141414]">
-        <div className="max-w-5xl mx-auto grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#1F1F1F]">
+        <div
+          className="max-w-5xl mx-auto flex items-center gap-1 p-1 rounded-2xl bg-[#1F1F1F] overflow-x-auto no-scrollbar"
+          role="tablist"
+          aria-label="Menu Desain, Ebook, dan Video"
+        >
           {(
             [
               { id: 'jual', label: 'Jual Desain' },
               { id: 'jasa', label: 'Jasa Desain' },
               { id: 'ebook', label: 'Jual Ebook' },
+              { id: 'video', label: 'Jual Video' },
+              { id: 'jasa_video', label: 'Jasa Video' },
             ] as { id: DesignTab; label: string }[]
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -336,8 +481,10 @@ export function DesignFlow({
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[42px] px-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap truncate transition-colors ${
+                className={`flex-1 min-w-[96px] min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'bg-[#E51E2B] text-white'
                     : 'text-white/65 hover:text-white hover:bg-white/[0.05]'
@@ -358,7 +505,7 @@ export function DesignFlow({
             <Info className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
             <p>
               <strong className="text-white font-semibold">Data contoh & simulasi lokal.</strong>{' '}
-              Katalog desain, jasa, ebook, harga, pembayaran, dan pengiriman file di halaman ini bersifat contoh (tersimpan lokal di perangkat) dan belum terhubung ke backend atau pembayaran nyata.
+              Katalog desain, ebook, video, jasa, harga promo coret, pembayaran, dan pengiriman file di halaman ini bersifat contoh (tersimpan lokal di perangkat) dan belum terhubung ke backend atau pembayaran nyata.
             </p>
           </div>
 
@@ -430,9 +577,12 @@ export function DesignFlow({
                       </div>
 
                       <div className="mt-auto pt-2 flex flex-col gap-2">
-                        <div className="text-[15px] font-extrabold text-white tabular-nums">
-                          {formatRupiah(item.price)}
-                        </div>
+                        <PromoPriceBlock
+                          price={item.price}
+                          originalPrice={item.originalPrice}
+                          promoPrice={item.promoPrice}
+                          size="md"
+                        />
                         <button
                           type="button"
                           onClick={() => handleOpenBuyModal(item)}
@@ -488,14 +638,12 @@ export function DesignFlow({
                               {pkg.title}
                             </div>
                           </div>
-                          <div className="text-right shrink-0">
-                            <div className="text-xs font-extrabold text-white tabular-nums">
-                              {formatRupiah(pkg.priceMin)}
-                            </div>
-                            <div className="text-[11px] text-white/50 tabular-nums">
-                              s/d {formatRupiah(pkg.priceMax)}
-                            </div>
-                          </div>
+                          <ServicePromoRange
+                            priceMin={pkg.priceMin}
+                            priceMax={pkg.priceMax}
+                            originalPriceMin={pkg.originalPriceMin}
+                            originalPriceMax={pkg.originalPriceMax}
+                          />
                         </div>
                         <p className="text-xs text-white/70 mt-2 leading-relaxed">
                           {pkg.description}
@@ -725,9 +873,12 @@ export function DesignFlow({
                       </div>
 
                       <div className="mt-auto pt-2 flex flex-col gap-2">
-                        <div className="text-[15px] font-extrabold text-white tabular-nums">
-                          {formatRupiah(ebook.price)}
-                        </div>
+                        <PromoPriceBlock
+                          price={ebook.price}
+                          originalPrice={ebook.originalPrice}
+                          promoPrice={ebook.promoPrice}
+                          size="md"
+                        />
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
@@ -753,18 +904,310 @@ export function DesignFlow({
             </section>
           )}
 
-          {/* TAB 4: RIWAYAT PESANAN DESAIN & EBOOK */}
+          {/* TAB 4: JUAL VIDEO */}
+          {activeTab === 'video' && (
+            <section className="space-y-4">
+              <div
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+                role="tablist"
+                aria-label="Filter kategori video"
+              >
+                {VIDEO_CATEGORIES.map((cat) => {
+                  const active = selectedVideoCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedVideoCategory(cat)}
+                      className={`min-h-[40px] px-4 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                        active
+                          ? 'bg-white text-[#141414] border-white'
+                          : 'bg-[#1F1F1F] text-white/75 border-white/[0.08] hover:bg-[#2A2A2A] hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-white/55 tabular-nums">
+                <span>
+                  {filteredVideos.length} video contoh · Kategori: {selectedVideoCategory}
+                </span>
+                <span>MP4 1080p / 4K (contoh)</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {filteredVideos.map((vid) => (
+                  <article
+                    key={vid.id}
+                    className="rounded-2xl bg-[#1C1C1C] border border-white/[0.07] overflow-hidden flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreviewingVideo(vid)}
+                      className="block w-full aspect-video bg-[#111111] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E51E2B]"
+                      aria-label={`Putar pratinjau ${vid.title}`}
+                    >
+                      <VideoArtworkPreview video={vid} className="w-full h-full" />
+                    </button>
+
+                    <div className="p-3.5 flex-1 flex flex-col gap-1.5">
+                      <div className="text-[11px] font-medium text-white/55 truncate">
+                        Contoh · {vid.category}
+                      </div>
+
+                      <h2 className="text-sm font-bold text-white leading-snug line-clamp-2 min-h-[2.45rem]">
+                        {vid.title}
+                      </h2>
+
+                      <div className="text-[11px] text-white/50 tabular-nums truncate">
+                        {vid.resolution} · {vid.duration} · {vid.formats.join('/')}
+                      </div>
+
+                      <div className="mt-auto pt-2 flex flex-col gap-2">
+                        <PromoPriceBlock
+                          price={vid.price}
+                          originalPrice={vid.originalPrice}
+                          promoPrice={vid.promoPrice}
+                          size="md"
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewingVideo(vid)}
+                            className="min-h-[42px] px-2 rounded-xl bg-[#2A2A2A] hover:bg-[#363636] text-white text-xs font-bold whitespace-nowrap transition-colors flex items-center justify-center gap-1"
+                          >
+                            <Play className="w-3.5 h-3.5 shrink-0" />
+                            <span>Putar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenVideoBuy(vid)}
+                            className="min-h-[42px] px-2 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-white text-xs font-extrabold whitespace-nowrap transition-colors active:scale-[0.98]"
+                          >
+                            Beli
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* TAB 5: JASA VIDEO */}
+          {activeTab === 'jasa_video' && (
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 space-y-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-white tracking-tight">
+                    Pilih layanan jasa video
+                  </h2>
+                  <p className="text-xs text-white/55 mt-0.5">
+                    Kisaran harga promo di bawah bersifat contoh dan dapat disesuaikan saat konfirmasi.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {visibleVideoServices.map((pkg) => {
+                    const active = videoServiceType === pkg.id;
+                    return (
+                      <button
+                        key={pkg.id}
+                        type="button"
+                        onClick={() => {
+                          setVideoServiceType(pkg.id);
+                          setVidFormErrors((prev) => ({ ...prev, videoServiceType: '' }));
+                        }}
+                        className={`w-full text-left p-4 rounded-2xl border transition-colors ${
+                          active
+                            ? 'bg-[#291517] border-[#E51E2B]'
+                            : 'bg-[#1C1C1C] border-white/[0.07] hover:bg-[#232323]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-white/55">
+                              Contoh · Estimasi {pkg.etaDays}
+                            </div>
+                            <div className="text-base font-extrabold text-white mt-0.5">
+                              {pkg.title}
+                            </div>
+                          </div>
+                          <ServicePromoRange
+                            priceMin={pkg.priceMin}
+                            priceMax={pkg.priceMax}
+                            originalPriceMin={pkg.originalPriceMin}
+                            originalPriceMax={pkg.originalPriceMax}
+                          />
+                        </div>
+                        <p className="text-xs text-white/70 mt-2 leading-relaxed">
+                          {pkg.description}
+                        </p>
+                        <div className="text-[11px] text-white/50 mt-2">{pkg.deliverables}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleSubmitVideoService}
+                noValidate
+                className="lg:col-span-7 rounded-2xl bg-[#1C1C1C] border border-white/[0.07] p-5 space-y-4"
+              >
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    Form pesanan Jasa Video
+                  </h3>
+                  <p className="text-xs text-white/55 mt-0.5">
+                    Data disimpan lokal di perangkat (simulasi contoh, belum terhubung server).
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="video-name" className="block text-xs font-semibold text-white/80">
+                    Nama lengkap
+                  </label>
+                  <input
+                    id="video-name"
+                    type="text"
+                    value={vidCustName}
+                    onChange={(e) => {
+                      setVidCustName(e.target.value);
+                      if (vidFormErrors.vidCustName) {
+                        setVidFormErrors((prev) => ({ ...prev, vidCustName: '' }));
+                      }
+                    }}
+                    placeholder="Contoh: Rina Wijaya"
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                  {vidFormErrors.vidCustName && (
+                    <p className="text-xs text-[#FF6B74]">{vidFormErrors.vidCustName}</p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="video-service" className="block text-xs font-semibold text-white/80">
+                    Pilihan jasa video
+                  </label>
+                  <select
+                    id="video-service"
+                    value={videoServiceType}
+                    onChange={(e) => setVideoServiceType(e.target.value)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white focus:outline-none focus:border-[#E51E2B]"
+                  >
+                    {visibleVideoServices.map((pkg) => (
+                      <option key={pkg.id} value={pkg.id} className="bg-[#1C1C1C] text-white">
+                        {pkg.title} — {formatRupiah(pkg.priceMin)} s/d {formatRupiah(pkg.priceMax)} (Contoh)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="video-brief" className="block text-xs font-semibold text-white/80">
+                    Kebutuhan / detail pesanan video
+                  </label>
+                  <textarea
+                    id="video-brief"
+                    rows={4}
+                    value={vidBrief}
+                    onChange={(e) => {
+                      setVidBrief(e.target.value);
+                      if (vidFormErrors.vidBrief) {
+                        setVidFormErrors((prev) => ({ ...prev, vidBrief: '' }));
+                      }
+                    }}
+                    placeholder="Jelaskan durasi, rasio (16:9 / 9:16), gaya editing, referensi teks/musik, atau tujuan promosi video..."
+                    className="w-full p-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B] resize-none"
+                  />
+                  {vidFormErrors.vidBrief && (
+                    <p className="text-xs text-[#FF6B74]">{vidFormErrors.vidBrief}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="video-deadline" className="block text-xs font-semibold text-white/80">
+                      Deadline (tanggal)
+                    </label>
+                    <input
+                      id="video-deadline"
+                      type="date"
+                      min={getTodayIsoDate()}
+                      value={vidDeadline}
+                      onChange={(e) => {
+                        setVidDeadline(e.target.value);
+                        if (vidFormErrors.vidDeadline) {
+                          setVidFormErrors((prev) => ({ ...prev, vidDeadline: '' }));
+                        }
+                      }}
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white focus:outline-none focus:border-[#E51E2B]"
+                    />
+                    {vidFormErrors.vidDeadline && (
+                      <p className="text-xs text-[#FF6B74]">{vidFormErrors.vidDeadline}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="video-contact" className="block text-xs font-semibold text-white/80">
+                      Kontak / WhatsApp
+                    </label>
+                    <input
+                      id="video-contact"
+                      type="tel"
+                      value={vidContact}
+                      onChange={(e) => {
+                        setVidContact(e.target.value);
+                        if (vidFormErrors.vidContact) {
+                          setVidFormErrors((prev) => ({ ...prev, vidContact: '' }));
+                        }
+                      }}
+                      placeholder="Contoh: 0813..."
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                    />
+                    {vidFormErrors.vidContact && (
+                      <p className="text-xs text-[#FF6B74]">{vidFormErrors.vidContact}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                  <span className="text-white/60">Estimasi biaya promo (contoh)</span>
+                  <span className="font-extrabold text-[#FF6B74] tabular-nums">
+                    {formatRupiah(selectedVideoServiceObj.priceMin)} –{' '}
+                    {formatRupiah(selectedVideoServiceObj.priceMax)}
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[15px] transition-colors active:scale-[0.99]"
+                >
+                  Kirim Pesanan
+                </button>
+              </form>
+            </section>
+          )}
+
+          {/* TAB 6: RIWAYAT PESANAN DESAIN, EBOOK & VIDEO */}
           {activeTab === 'pesanan' && (
             <section className="space-y-3">
               {designOrders.length === 0 ? (
                 <div className="py-16 text-center space-y-3">
-                  <Palette className="w-10 h-10 text-white/25 mx-auto" />
+                  <Film className="w-10 h-10 text-white/25 mx-auto" />
                   <div>
                     <p className="text-sm font-bold text-white/80">
-                      Belum ada pesanan desain atau ebook
+                      Belum ada pesanan desain, ebook, atau video
                     </p>
                     <p className="text-xs text-white/50 mt-1 max-w-sm mx-auto">
-                      Pilih karya di tab Jual Desain, ebook di tab Jual Ebook, atau kirim kebutuhan Anda di Jasa Desain.
+                      Pilih karya di Jual Desain, Ebook, atau Video, maupun kirim kebutuhan di Jasa Desain / Jasa Video.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -777,17 +1220,24 @@ export function DesignFlow({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('jasa')}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white"
-                    >
-                      Jasa Desain
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setActiveTab('ebook')}
                       className="min-h-[42px] px-4 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white"
                     >
                       Jual Ebook
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('video')}
+                      className="min-h-[42px] px-4 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white"
+                    >
+                      Jual Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('jasa_video')}
+                      className="min-h-[42px] px-4 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white"
+                    >
+                      Jasa Video
                     </button>
                   </div>
                 </div>
@@ -877,9 +1327,12 @@ export function DesignFlow({
                   <h3 className="text-base font-extrabold text-white leading-snug">
                     {selectedItem.title}
                   </h3>
-                  <div className="text-lg font-extrabold text-[#FF6B74] tabular-nums">
-                    {formatRupiah(selectedItem.price)}
-                  </div>
+                  <PromoPriceBlock
+                    price={selectedItem.price}
+                    originalPrice={selectedItem.originalPrice}
+                    promoPrice={selectedItem.promoPrice}
+                    size="lg"
+                  />
                   <p className="text-xs text-white/65 leading-relaxed">
                     {selectedItem.description}
                   </p>
@@ -1048,11 +1501,28 @@ export function DesignFlow({
                     </span>
                   </div>
                 )}
+                {viewingOrder.duration && (
+                  <div className="flex items-center justify-between px-4 py-3 gap-3">
+                    <span className="text-white/55">Durasi (contoh)</span>
+                    <span className="font-semibold text-white tabular-nums">
+                      {viewingOrder.duration}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between px-4 py-3 gap-3">
                   <span className="text-white/55">Biaya / estimasi</span>
-                  <span className="font-extrabold text-white tabular-nums">
-                    {viewingOrder.priceLabel}
-                  </span>
+                  <div className="text-right">
+                    {viewingOrder.originalPrice &&
+                      viewingOrder.numericPrice !== undefined &&
+                      viewingOrder.originalPrice > viewingOrder.numericPrice && (
+                        <div className="text-[11px] text-white/45 line-through tabular-nums">
+                          {formatRupiah(viewingOrder.originalPrice)}
+                        </div>
+                      )}
+                    <span className="font-extrabold text-[#FF6B74] tabular-nums">
+                      {viewingOrder.priceLabel}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between px-4 py-3 gap-3">
                   <span className="text-white/55">Pemesan</span>
@@ -1242,12 +1712,12 @@ export function DesignFlow({
             </div>
 
             <div className="px-5 py-4 border-t border-white/[0.07] bg-[#161616] flex items-center justify-between gap-3 shrink-0">
-              <div>
-                <div className="text-[11px] text-white/50">Harga contoh</div>
-                <div className="text-base font-extrabold text-white tabular-nums">
-                  {formatRupiah(previewingEbook.price)}
-                </div>
-              </div>
+              <PromoPriceBlock
+                price={previewingEbook.price}
+                originalPrice={previewingEbook.originalPrice}
+                promoPrice={previewingEbook.promoPrice}
+                size="md"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -1305,9 +1775,12 @@ export function DesignFlow({
                     {buyingEbook.title}
                   </h3>
                   <div className="text-xs text-white/60">{buyingEbook.author}</div>
-                  <div className="text-lg font-extrabold text-[#FF6B74] tabular-nums">
-                    {formatRupiah(buyingEbook.price)}
-                  </div>
+                  <PromoPriceBlock
+                    price={buyingEbook.price}
+                    originalPrice={buyingEbook.originalPrice}
+                    promoPrice={buyingEbook.promoPrice}
+                    size="lg"
+                  />
                 </div>
               </div>
 
@@ -1375,6 +1848,152 @@ export function DesignFlow({
                 <button
                   type="button"
                   onClick={() => setBuyingEbook(null)}
+                  className="min-h-[50px] px-5 rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-sm font-bold text-white"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
+                >
+                  Buat Pesanan Simulasi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PRATINJAU / PUTAR VIDEO SIMBOLIS */}
+      {previewingVideo && (
+        <VideoPreviewModal
+          video={previewingVideo}
+          onClose={() => setPreviewingVideo(null)}
+          onBuy={handleOpenVideoBuy}
+        />
+      )}
+
+      {/* MODAL: KONFIRMASI BELI VIDEO */}
+      {buyingVideo && (
+        <div
+          className="fixed inset-0 z-[965] bg-black/75 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-6 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Konfirmasi pembelian video ${buyingVideo.title}`}
+        >
+          <div className="w-full max-w-[540px] max-h-[92dvh] bg-[#1A1A1A] rounded-t-3xl md:rounded-3xl border-t md:border border-white/10 overflow-hidden flex flex-col animate-slide-up">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07] shrink-0">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-white/55">
+                  Data contoh · {buyingVideo.category}
+                </div>
+                <h2 className="text-base font-extrabold text-white truncate">
+                  Konfirmasi pesanan video
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setBuyingVideo(null)}
+                className="w-10 h-10 rounded-full bg-[#2A2A2A] hover:bg-[#383838] flex items-center justify-center text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleConfirmVideoPurchase}
+              className="flex-1 overflow-y-auto p-5 space-y-4"
+            >
+              <div className="flex gap-4 items-start">
+                <div className="w-32 aspect-video rounded-xl overflow-hidden shrink-0 border border-white/[0.08]">
+                  <VideoArtworkPreview video={buyingVideo} className="w-full h-full" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <h3 className="text-base font-extrabold text-white leading-snug">
+                    {buyingVideo.title}
+                  </h3>
+                  <PromoPriceBlock
+                    price={buyingVideo.price}
+                    originalPrice={buyingVideo.originalPrice}
+                    promoPrice={buyingVideo.promoPrice}
+                    size="lg"
+                  />
+                </div>
+              </div>
+
+              <p className="text-xs text-white/70 leading-relaxed">{buyingVideo.description}</p>
+
+              <div className="rounded-2xl bg-[#242424] p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-white/55">Resolusi & durasi (contoh)</span>
+                  <span className="font-bold text-white tabular-nums">
+                    {buyingVideo.resolution} · {buyingVideo.duration}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-white/55">Format file (contoh)</span>
+                  <span className="font-bold text-white">{buyingVideo.formats.join(' · ')}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.07]">
+                  <span className="text-white/65 font-semibold">Total bayar (simulasi)</span>
+                  <span className="font-extrabold text-[#FF6B74] tabular-nums">
+                    {formatRupiah(resolvePromoPricing(buyingVideo).effectivePrice)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="vid-buy-name" className="text-xs font-semibold text-white/75">
+                    Nama pembeli (opsional)
+                  </label>
+                  <input
+                    id="vid-buy-name"
+                    type="text"
+                    value={videoBuyerName}
+                    onChange={(e) => setVideoBuyerName(e.target.value)}
+                    placeholder="Nama Anda"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="vid-buy-contact" className="text-xs font-semibold text-white/75">
+                    WhatsApp / Email (opsional)
+                  </label>
+                  <input
+                    id="vid-buy-contact"
+                    type="text"
+                    value={videoBuyerContact}
+                    onChange={(e) => setVideoBuyerContact(e.target.value)}
+                    placeholder="0813... atau email"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="vid-buy-note" className="text-xs font-semibold text-white/75">
+                  Catatan (opsional)
+                </label>
+                <input
+                  id="vid-buy-note"
+                  type="text"
+                  value={videoBuyerNote}
+                  onChange={(e) => setVideoBuyerNote(e.target.value)}
+                  placeholder="Mis. minta rasio 9:16 untuk Reels"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                />
+              </div>
+
+              <div className="rounded-xl bg-[#2A1719] border border-[#E51E2B]/40 p-3 text-xs text-white/80 leading-relaxed">
+                <strong className="text-white">Simulasi / Contoh:</strong> Pembayaran dan pengiriman file video belum terhubung ke backend nyata. Pesanan disimpan lokal dengan kode <strong className="text-white">KMV-...</strong>.
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setBuyingVideo(null)}
                   className="min-h-[50px] px-5 rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-sm font-bold text-white"
                 >
                   Batal

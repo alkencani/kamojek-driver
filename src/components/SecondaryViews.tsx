@@ -9,7 +9,6 @@ import {
   PhoneCall,
   Share2,
   Settings,
-  MessageCircle,
   Globe,
   Truck,
   CheckCircle2,
@@ -41,7 +40,7 @@ import {
   VehicleTariff,
 } from '../types';
 import { formatDistance, formatPhoneDisplay, formatRupiah, formatShortDate } from '../utils/format';
-import { ServiceLineIcon } from './Icons';
+import { KAMOJ_SOCIAL_LINKS, ServiceLineIcon, SocialLinksRow, WhatsAppBrandIcon } from './Icons';
 
 interface SecondaryViewsProps {
   page: SidebarPage;
@@ -242,9 +241,13 @@ export function SecondaryViews({
                               {formatShortDate(dOrder.createdAt)} ·{' '}
                               {dOrder.kind === 'jual_ebook'
                                 ? 'Jual Ebook'
-                                : dOrder.kind === 'jual_desain'
-                                  ? 'Jual Desain'
-                                  : 'Jasa Desain'}{' '}
+                                : dOrder.kind === 'jual_video'
+                                  ? 'Jual Video'
+                                  : dOrder.kind === 'jasa_video'
+                                    ? 'Jasa Video'
+                                    : dOrder.kind === 'jual_desain'
+                                      ? 'Jual Desain'
+                                      : 'Jasa Desain'}{' '}
                               · Contoh
                             </span>
                           </span>
@@ -688,14 +691,19 @@ export function SecondaryViews({
                 Kirim pesan
               </button>
               <a
-                href="https://wa.me/6281234567890"
+                href={KAMOJ_SOCIAL_LINKS.whatsapp}
                 target="_blank"
-                rel="noreferrer"
-                className="w-full min-h-[50px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-white font-semibold text-sm flex items-center justify-center gap-2"
+                rel="noopener noreferrer"
+                aria-label="WhatsApp KamOjek"
+                className="w-full min-h-[50px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors"
               >
-                <MessageCircle className="w-4 h-4 text-[#22C55E]" />
+                <WhatsAppBrandIcon size={22} />
                 <span>Hubungi via WhatsApp</span>
               </a>
+              <div className="pt-3 border-t border-white/[0.08] space-y-1.5 text-center">
+                <p className="text-xs font-semibold text-white/55">Sosial media resmi KamOjek</p>
+                <SocialLinksRow size={20} gapClass="gap-3" />
+              </div>
             </div>
           )}
 

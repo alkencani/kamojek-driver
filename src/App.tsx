@@ -13,13 +13,14 @@ import {
   Info,
   X,
   PhoneCall,
-  MessageCircle,
   CheckCircle2,
   Star,
   Pencil,
   ShieldCheck,
   Sun,
   Moon,
+  LocateFixed,
+  Loader2,
 } from 'lucide-react';
 import {
   DEFAULT_INDONESIA_TARIFFS,
@@ -36,6 +37,7 @@ import {
 } from './data/indonesia';
 import { DESIGN_CATALOG, DESIGN_SERVICE_PACKAGES } from './data/design';
 import { EBOOK_CATALOG } from './data/ebooks';
+import { VIDEO_CATALOG, VIDEO_SERVICE_PACKAGES } from './data/videos';
 import {
   DEFAULT_ADMIN_DRIVERS,
   DEFAULT_ADMIN_PROMOS,
@@ -69,6 +71,8 @@ import {
   SidebarPage,
   UserProfile,
   VehicleId,
+  VideoItem,
+  VideoServicePackage,
 } from './types';
 import {
   formatDistance,
@@ -78,7 +82,15 @@ import {
   roundToStep,
   saveStorage,
 } from './utils/format';
-import { KamOjEmblem, KamOjekLogo, QrisBadge, ServiceLineIcon, VehicleIcon } from './components/Icons';
+import {
+  KAMOJ_SOCIAL_LINKS,
+  KamOjEmblem,
+  KamOjekLogo,
+  QrisBadge,
+  ServiceLineIcon,
+  VehicleIcon,
+  WhatsAppBrandIcon,
+} from './components/Icons';
 import { MapView } from './components/MapView';
 import { OnboardingFlow, OnboardingStep } from './components/OnboardingFlow';
 import { RouteSearchModal } from './components/RouteSearchModal';
@@ -142,6 +154,7 @@ const STORAGE_KEYS = {
   savedPlaces: 'kamoj_v3_saved_places',
   notifications: 'kamoj_v3_notifications',
   driverOnline: 'kamoj_v3_driver_online',
+  autoLocationEnabled: 'kamoj_v3_auto_location_enabled',
   regionId: 'kamoj_v3_region_id',
   cityLabel: 'kamoj_v3_city_label',
   citySelected: 'kamoj_v3_city_selected',
@@ -159,6 +172,8 @@ const STORAGE_KEYS = {
   designCatalog: 'kamoj_v3_design_catalog',
   designServices: 'kamoj_v3_design_services',
   ebookCatalog: 'kamoj_v3_ebook_catalog',
+  videoCatalog: 'kamoj_v3_video_catalog',
+  videoServices: 'kamoj_v3_video_services',
   foodServiceFee: 'kamoj_v3_food_service_fee',
 };
 
@@ -215,6 +230,11 @@ export default function App() {
   const [driverOnline, setDriverOnline] = useState<boolean>(() =>
     loadStorage(STORAGE_KEYS.driverOnline, false)
   );
+  const [autoLocationEnabled, setAutoLocationEnabled] = useState<boolean>(() =>
+    loadStorage(STORAGE_KEYS.autoLocationEnabled, false)
+  );
+  const [autoLocationBusy, setAutoLocationBusy] = useState(false);
+  const [autoLocationError, setAutoLocationError] = useState<string | null>(null);
   const [activeRegionId, setActiveRegionId] = useState<string>(() =>
     loadStorage(STORAGE_KEYS.regionId, 'jakarta')
   );
@@ -263,6 +283,7 @@ export default function App() {
   const [courierDetails, setCourierDetails] = useState<CourierDetails>(DEFAULT_COURIER);
 
   // Active bidding & trip state
+  const [isDraggingPickupPin, setIsDraggingPickupPin] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [driverOffers, setDriverOffers] = useState<DriverOffer[]>([]);
   const [toast, setToast] = useState<{ id: number; title: string; body?: string } | null>(null);
@@ -283,7 +304,7 @@ export default function App() {
     loadStorage(STORAGE_KEYS.designOrders, [])
   );
   const [designInitialTab, setDesignInitialTab] = useState<
-    'jual' | 'jasa' | 'ebook' | 'pesanan'
+    'jual' | 'jasa' | 'ebook' | 'video' | 'jasa_video' | 'pesanan'
   >('jual');
 
   // Admin & shared editable catalog state
@@ -303,14 +324,56 @@ export default function App() {
   const [adminPromos, setAdminPromos] = useState<AdminPromo[]>(() =>
     loadStorage(STORAGE_KEYS.adminPromos, DEFAULT_ADMIN_PROMOS)
   );
-  const [designCatalog, setDesignCatalog] = useState<DesignItem[]>(() =>
-    loadStorage(STORAGE_KEYS.designCatalog, DESIGN_CATALOG)
+  const [designCatalog, setDesignCatalog] = useState<DesignItem[]>(() => {
+    const saved = loadStorage<DesignItem[]>(STORAGE_KEYS.designCatalog, DESIGN_CATALOG);
+    if (!Array.isArray(saved)) return DESIGN_CATALOG;
+    return saved.map((item) => {
+      if (item.originalPrice !== undefined && item.promoPrice !== undefined) return item;
+      const sample = DESIGN_CATALOG.find((d) => d.id === item.id);
+      if (!sample) return item;
+      return {
+        ...item,
+        originalPrice: item.originalPrice ?? sample.originalPrice,
+        promoPrice: item.promoPrice ?? sample.promoPrice ?? item.price,
+      };
+    });
+  });
+  const [designServices, setDesignServices] = useState<DesignServicePackage[]>(() => {
+    const saved = loadStorage<DesignServicePackage[]>(
+      STORAGE_KEYS.designServices,
+      DESIGN_SERVICE_PACKAGES
+    );
+    if (!Array.isArray(saved)) return DESIGN_SERVICE_PACKAGES;
+    return saved.map((pkg) => {
+      if (pkg.originalPriceMin !== undefined && pkg.originalPriceMax !== undefined) return pkg;
+      const sample = DESIGN_SERVICE_PACKAGES.find((s) => s.id === pkg.id);
+      if (!sample) return pkg;
+      return {
+        ...pkg,
+        originalPriceMin: pkg.originalPriceMin ?? sample.originalPriceMin,
+        originalPriceMax: pkg.originalPriceMax ?? sample.originalPriceMax,
+      };
+    });
+  });
+  const [ebookCatalog, setEbookCatalog] = useState<EbookItem[]>(() => {
+    const saved = loadStorage<EbookItem[]>(STORAGE_KEYS.ebookCatalog, EBOOK_CATALOG);
+    if (!Array.isArray(saved)) return EBOOK_CATALOG;
+    return saved.map((item) => {
+      if (item.originalPrice !== undefined && item.promoPrice !== undefined) return item;
+      const sample = EBOOK_CATALOG.find((e) => e.id === item.id);
+      if (!sample) return item;
+      return {
+        ...item,
+        originalPrice: item.originalPrice ?? sample.originalPrice,
+        promoPrice: item.promoPrice ?? sample.promoPrice ?? item.price,
+      };
+    });
+  });
+  const [videoCatalog, setVideoCatalog] = useState<VideoItem[]>(() =>
+    loadStorage(STORAGE_KEYS.videoCatalog, VIDEO_CATALOG)
   );
-  const [designServices, setDesignServices] = useState<DesignServicePackage[]>(() =>
-    loadStorage(STORAGE_KEYS.designServices, DESIGN_SERVICE_PACKAGES)
-  );
-  const [ebookCatalog, setEbookCatalog] = useState<EbookItem[]>(() =>
-    loadStorage(STORAGE_KEYS.ebookCatalog, EBOOK_CATALOG)
+  const [videoServices, setVideoServices] = useState<VideoServicePackage[]>(() =>
+    loadStorage(STORAGE_KEYS.videoServices, VIDEO_SERVICE_PACKAGES)
   );
   const [foodServiceFee, setFoodServiceFee] = useState<number>(() =>
     loadStorage(STORAGE_KEYS.foodServiceFee, 2000)
@@ -322,6 +385,10 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.savedPlaces, savedPlaces), [savedPlaces]);
   useEffect(() => saveStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
   useEffect(() => saveStorage(STORAGE_KEYS.driverOnline, driverOnline), [driverOnline]);
+  useEffect(
+    () => saveStorage(STORAGE_KEYS.autoLocationEnabled, autoLocationEnabled),
+    [autoLocationEnabled]
+  );
   useEffect(() => saveStorage(STORAGE_KEYS.regionId, activeRegionId), [activeRegionId]);
   useEffect(() => saveStorage(STORAGE_KEYS.cityLabel, activeCityLabel), [activeCityLabel]);
   useEffect(() => saveStorage(STORAGE_KEYS.citySelected, citySelected), [citySelected]);
@@ -343,6 +410,8 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.designCatalog, designCatalog), [designCatalog]);
   useEffect(() => saveStorage(STORAGE_KEYS.designServices, designServices), [designServices]);
   useEffect(() => saveStorage(STORAGE_KEYS.ebookCatalog, ebookCatalog), [ebookCatalog]);
+  useEffect(() => saveStorage(STORAGE_KEYS.videoCatalog, videoCatalog), [videoCatalog]);
+  useEffect(() => saveStorage(STORAGE_KEYS.videoServices, videoServices), [videoServices]);
   useEffect(() => saveStorage(STORAGE_KEYS.foodServiceFee, foodServiceFee), [foodServiceFee]);
 
   // Listen for separate hidden Admin route (#/admin or /admin)
@@ -365,11 +434,12 @@ export default function App() {
     };
   }, []);
 
-  // Auto-detect GPS when returning user opens app without a selected city
+  // Auto-detect GPS on mount when user enabled auto-location OR has not selected a city yet
   useEffect(() => {
-    if (stage === 'admin' || showOnboarding || citySelected) return;
+    if (stage === 'admin' || showOnboarding) return;
+    if (!autoLocationEnabled && citySelected) return;
     if (!navigator.geolocation) {
-      setCityPickerOpen(true);
+      if (!citySelected) setCityPickerOpen(true);
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -378,7 +448,7 @@ export default function App() {
         applyGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }, false);
       },
       () => {
-        setCityPickerOpen(true);
+        if (!citySelected) setCityPickerOpen(true);
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
@@ -587,7 +657,7 @@ export default function App() {
       setActiveCityLabel(matched.name);
     }
     try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}&zoom=16&accept-language=id`;
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}&zoom=17&accept-language=id&countrycodes=id`;
       const res = await fetch(url);
       if (!res.ok) throw new Error('rev failed');
       const data = await res.json();
@@ -715,28 +785,68 @@ export default function App() {
     }
   };
 
-  const handleRecenter = () => {
+  const requestAutoLocation = (options?: { closePickerOnSuccess?: boolean }) => {
+    if (autoLocationBusy) return;
+    setAutoLocationError(null);
+
     if (!navigator.geolocation) {
-      setCityPickerOpen(true);
+      const msg =
+        'Browser atau perangkat ini belum mendukung deteksi GPS. Silakan pilih kota manual.';
+      setAutoLocationEnabled(false);
+      setAutoLocationError(msg);
+      setUser((prev) => ({ ...prev, locationEnabled: false }));
       pushToast('GPS tidak tersedia', 'Silakan pilih kota secara manual.');
       return;
     }
+
+    setAutoLocationBusy(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        setAutoLocationBusy(false);
+        setAutoLocationEnabled(true);
+        setAutoLocationError(null);
         setUser((prev) => ({ ...prev, locationEnabled: true }));
-        setCityPickerOpen(false);
+        if (options?.closePickerOnSuccess) {
+          setCityPickerOpen(false);
+        }
         applyGpsCoords(
           { lat: pos.coords.latitude, lng: pos.coords.longitude },
           true
         );
       },
-      () => {
+      (err) => {
+        setAutoLocationBusy(false);
+        setAutoLocationEnabled(false);
         setUser((prev) => ({ ...prev, locationEnabled: false }));
-        setCityPickerOpen(true);
-        pushToast('Izin lokasi ditolak', 'Pilih kota atau wilayah manual di Indonesia.');
+        const msg =
+          err?.code === 1
+            ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser/HP Anda, atau pilih kota manual.'
+            : err?.code === 2
+              ? 'Sinyal GPS sedang tidak tersedia. Pastikan GPS aktif atau pilih kota manual.'
+              : 'Waktu pencarian lokasi GPS habis. Coba ketuk lagi atau pilih kota manual.';
+        setAutoLocationError(msg);
+        pushToast('Pencarian lokasi otomatis gagal', msg);
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
+  };
+
+  const handleToggleAutoLocation = (closePickerOnSuccess = false) => {
+    if (autoLocationEnabled) {
+      setAutoLocationEnabled(false);
+      setAutoLocationError(null);
+      setUser((prev) => ({ ...prev, locationEnabled: false }));
+      pushToast(
+        'Pencarian lokasi otomatis dimatikan',
+        'Anda tetap bisa memilih kota atau menggeser pin jemput manual.'
+      );
+      return;
+    }
+    requestAutoLocation({ closePickerOnSuccess });
+  };
+
+  const handleRecenter = () => {
+    requestAutoLocation({ closePickerOnSuccess: false });
   };
 
   const handleSelectPresetRegion = (region: RegionCity) => {
@@ -1083,7 +1193,9 @@ export default function App() {
   );
   const latestActiveDesignOrder = activeDesignOrders[0] || null;
 
-  const handleOpenDesign = (tab: 'jual' | 'jasa' | 'ebook' | 'pesanan' = 'jual') => {
+  const handleOpenDesign = (
+    tab: 'jual' | 'jasa' | 'ebook' | 'video' | 'jasa_video' | 'pesanan' = 'jual'
+  ) => {
     setDesignInitialTab(tab);
     setStage('desain');
   };
@@ -1092,7 +1204,15 @@ export default function App() {
     input: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>
   ): DesignOrder => {
     const prefix =
-      input.kind === 'jual_ebook' ? 'KME' : input.kind === 'jual_desain' ? 'KMD' : 'KMJ';
+      input.kind === 'jual_ebook'
+        ? 'KME'
+        : input.kind === 'jual_video'
+          ? 'KMV'
+          : input.kind === 'jasa_video'
+            ? 'KMJV'
+            : input.kind === 'jual_desain'
+              ? 'KMD'
+              : 'KMJ';
     const order: DesignOrder = {
       ...input,
       id: `${prefix}-${Date.now().toString().slice(-6)}`,
@@ -1101,7 +1221,14 @@ export default function App() {
       isSample: true,
     };
     setDesignOrders((prev) => [order, ...prev]);
-    const label = input.kind === 'jual_ebook' ? 'Ebook' : 'Desain';
+    const label =
+      input.kind === 'jual_ebook'
+        ? 'Ebook'
+        : input.kind === 'jual_video'
+          ? 'Video'
+          : input.kind === 'jasa_video'
+            ? 'Jasa Video'
+            : 'Desain';
     pushAppNotification(
       `Pesanan ${label} dibuat (simulasi)`,
       `${order.id} · ${order.title} — status menunggu konfirmasi.`
@@ -1118,8 +1245,14 @@ export default function App() {
     if (nextStatus === 'diproses') {
       pushToast('Status diperbarui (Demo)', `${target.id} sekarang Diproses.`);
     } else if (nextStatus === 'selesai') {
+      const doneLabel =
+        target.kind === 'jual_ebook'
+          ? 'Ebook'
+          : target.kind === 'jual_video' || target.kind === 'jasa_video'
+            ? 'Video'
+            : 'Desain';
       pushAppNotification(
-        'Pesanan Desain selesai (simulasi)',
+        `Pesanan ${doneLabel} selesai (simulasi)`,
         `${target.id} · ${target.title} ditandai selesai.`
       );
     }
@@ -1129,7 +1262,7 @@ export default function App() {
     setDesignOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: 'dibatalkan' } : o))
     );
-    pushToast('Pesanan Desain dibatalkan');
+    pushToast('Pesanan dibatalkan');
   };
 
   const quickSuggestions: Place[] = useMemo(() => {
@@ -1154,12 +1287,12 @@ export default function App() {
         routeCoords={routeCoords}
         isFallbackRoute={isFallbackRoute}
         onPickupChange={setPickup}
-        onEnableLocationClick={() => setCityPickerOpen(true)}
         onPickupCardClick={() => {
           setRouteFocusField('pickup');
           setStage('route_search');
         }}
         onRecenter={handleRecenter}
+        onDraggingChange={setIsDraggingPickupPin}
       />
 
       {/* TOP NOTIFICATION TOAST (matches screenshot 20) */}
@@ -1167,7 +1300,9 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[1400] w-[min(380px,92vw)] rounded-2xl bg-[#262626]/95 backdrop-blur-md border border-white/12 px-4 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.6)] flex items-start gap-3 animate-toast-in"
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[1400] w-[min(380px,92vw)] rounded-2xl bg-[#262626]/95 backdrop-blur-md border border-white/12 px-4 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.6)] flex items-start gap-3 transition-opacity duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         >
           <KamOjEmblem className="w-8 h-8 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
@@ -1189,7 +1324,11 @@ export default function App() {
 
       {/* TOP LEFT HAMBURGER MENU / BACK BUTTON */}
       {stage === 'home' || stage === 'courier_map' ? (
-        <div className="fixed top-4 left-4 z-[600] flex items-center gap-3">
+        <div
+          className={`fixed top-4 left-4 z-[600] flex items-center gap-3 transition-opacity duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -1208,9 +1347,9 @@ export default function App() {
             ) : (
               <Menu className="w-5 h-5" />
             )}
-            {stage === 'home' && (!user.locationEnabled || unreadCount > 0) && (
+            {stage === 'home' && unreadCount > 0 && (
               <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#EF4444] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-[#141414]">
-                !
+                {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
           </button>
@@ -1234,7 +1373,11 @@ export default function App() {
 
       {/* Clear Theme Toggle Button (top-right, home only — clean customer header) */}
       {stage === 'home' && (
-        <div className="fixed top-4 right-4 z-[600] flex items-center">
+        <div
+          className={`fixed top-4 right-4 z-[600] flex items-center transition-opacity duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
           <button
             type="button"
             onClick={toggleTheme}
@@ -1252,11 +1395,56 @@ export default function App() {
         </div>
       )}
 
+      {/* Orange Auto-Location Button (below header on home/map; hidden while dragging pin) */}
+      {stage === 'home' && (
+        <div
+          className={`fixed top-[70px] inset-x-4 lg:left-5 lg:right-auto z-[590] flex justify-center lg:justify-start pointer-events-none transition-opacity duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <button
+            type="button"
+            disabled={autoLocationBusy}
+            onClick={() => handleToggleAutoLocation(false)}
+            aria-pressed={autoLocationEnabled}
+            title={
+              autoLocationEnabled
+                ? 'Ketuk untuk mematikan pencarian lokasi otomatis'
+                : 'Aktifkan pencarian lokasi otomatis dengan GPS'
+            }
+            className={`kamoj-keep-white ${
+              isDraggingPickupPin ? 'pointer-events-none' : 'pointer-events-auto'
+            } min-h-[42px] px-4 rounded-full text-white text-xs sm:text-[13px] font-extrabold shadow-[0_8px_22px_rgba(15,23,42,0.28)] border border-white/30 flex items-center gap-2 transition-all active:scale-[0.98] disabled:opacity-80 ${
+              autoLocationEnabled
+                ? 'bg-[#16A34A] hover:bg-[#15803D]'
+                : 'bg-[#F97316] hover:bg-[#EA580C]'
+            }`}
+          >
+            {autoLocationBusy ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+            ) : autoLocationEnabled ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <LocateFixed className="w-4 h-4 shrink-0" />
+            )}
+            <span className="truncate">
+              {autoLocationBusy
+                ? 'Mendeteksi lokasi...'
+                : autoLocationEnabled
+                  ? 'Pencarian lokasi otomatis aktif'
+                  : 'Aktifkan pencarian lokasi otomatis'}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* HOME BOTTOM SHEET / DESKTOP DOCK (matches screenshots 7 & 11) */}
       {stage === 'home' && (
         <section
           aria-label="Pilih kendaraan dan tujuan"
-          className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] lg:bg-[#181818]/98 backdrop-blur-md rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-4 px-4 max-h-[58dvh] lg:max-h-[82dvh] flex flex-col animate-slide-up"
+          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] lg:bg-[#181818]/98 backdrop-blur-md rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-4 px-4 max-h-[58dvh] lg:max-h-[82dvh] flex flex-col transition-all duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
+          }`}
         >
           {/* Handle bar (mobile) */}
           <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 lg:hidden" aria-hidden="true" />
@@ -1300,7 +1488,11 @@ export default function App() {
                   <div className="text-xs font-extrabold text-white truncate">
                     {latestActiveDesignOrder.kind === 'jual_ebook'
                       ? 'Pesanan Ebook'
-                      : 'Pesanan Desain'}{' '}
+                      : latestActiveDesignOrder.kind === 'jual_video'
+                        ? 'Pesanan Video'
+                        : latestActiveDesignOrder.kind === 'jasa_video'
+                          ? 'Pesanan Jasa Video'
+                          : 'Pesanan Desain'}{' '}
                     · {latestActiveDesignOrder.title}
                   </div>
                   <div className="text-[11px] text-white/70 truncate">
@@ -1424,7 +1616,9 @@ export default function App() {
       {stage === 'courier_map' && (
         <section
           aria-label="Pengantaran oleh kurir"
-          className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-5 px-4 space-y-3.5 animate-slide-up"
+          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-5 px-4 space-y-3.5 transition-all duration-200 ease-out ${
+            isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
+          }`}
         >
           <div className="w-10 h-1 rounded-full bg-white/20 mx-auto lg:hidden" aria-hidden="true" />
           <h2 className="text-[22px] font-extrabold text-white tracking-tight">
@@ -1478,7 +1672,11 @@ export default function App() {
       {stage === 'fare_offer' && destination && (
         <>
           {/* Top Route Summary Pill */}
-          <div className="fixed top-4 inset-x-4 lg:left-5 lg:right-auto lg:w-[410px] z-[660] flex items-start gap-2.5">
+          <div
+            className={`fixed top-4 inset-x-4 lg:left-5 lg:right-auto lg:w-[410px] z-[660] flex items-start gap-2.5 transition-opacity duration-200 ease-out ${
+              isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -1520,7 +1718,9 @@ export default function App() {
           {/* Bottom Fare Bidding Panel */}
           <section
             aria-label="Pilih kendaraan dan tawar tarif"
-            className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[660] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2.5 pb-4 px-4 flex flex-col max-h-[60dvh] lg:max-h-[76dvh] animate-slide-up"
+            className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[660] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2.5 pb-4 px-4 flex flex-col max-h-[60dvh] lg:max-h-[76dvh] transition-all duration-200 ease-out ${
+              isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
+            }`}
           >
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 lg:hidden" aria-hidden="true" />
 
@@ -1721,12 +1921,13 @@ export default function App() {
 
           <div className="grid grid-cols-2 gap-2.5">
             <a
-              href="https://wa.me/6281234567890"
+              href={KAMOJ_SOCIAL_LINKS.whatsapp}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
+              aria-label="WhatsApp KamOjek"
               className="min-h-[48px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
             >
-              <MessageCircle className="w-4 h-4 text-[#22C55E]" />
+              <WhatsAppBrandIcon size={20} />
               <span>Chat Driver</span>
             </a>
             <a
@@ -1840,6 +2041,8 @@ export default function App() {
           designCatalog={designCatalog}
           designServices={designServices}
           ebookCatalog={ebookCatalog}
+          videoCatalog={videoCatalog}
+          videoServices={videoServices}
           initialTab={designInitialTab}
           onClose={() => setStage('home')}
           onCreateDesignOrder={handleCreateDesignOrder}
@@ -1929,6 +2132,10 @@ export default function App() {
           onDesignServicesChange={setDesignServices}
           ebookCatalog={ebookCatalog}
           onEbookCatalogChange={setEbookCatalog}
+          videoCatalog={videoCatalog}
+          onVideoCatalogChange={setVideoCatalog}
+          videoServices={videoServices}
+          onVideoServicesChange={setVideoServices}
           defaultTariffs={
             tariffOverrides.default
               ? { ...DEFAULT_INDONESIA_TARIFFS, ...tariffOverrides.default }
@@ -2193,8 +2400,11 @@ export default function App() {
         <CityPickerModal
           activeRegionId={activeRegionId}
           activeCityLabel={activeCityLabel}
+          autoLocationEnabled={autoLocationEnabled}
+          autoLocationBusy={autoLocationBusy}
+          autoLocationError={autoLocationError}
           onClose={() => setCityPickerOpen(false)}
-          onUseGps={handleRecenter}
+          onToggleAutoLocation={() => handleToggleAutoLocation(true)}
           onSelectPreset={handleSelectPresetRegion}
           onSelectCustomCity={handleSelectCustomCity}
         />

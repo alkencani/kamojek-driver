@@ -1,6 +1,8 @@
 import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
 import helmet from 'helmet';
+import path from 'path';
 import { ZodError } from 'zod';
 import {
   hashPassword,
@@ -64,29 +66,75 @@ export interface CreateAppOptions {
   config: ServerConfig;
   repo: DataRepository;
   storageMode: 'postgres' | 'memory';
+  databaseConfigured?: boolean;
+  staticDir?: string;
 }
 
-export function createApp({ config, repo, storageMode }: CreateAppOptions) {
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|map|json|webmanifest|txt|xml)$/i;
+
+export function createApp({
+  config,
+  repo,
+  storageMode,
+  databaseConfigured,
+  staticDir,
+}: CreateAppOptions) {
   const app = express();
   const hub = new OrderEventHub();
   const authMiddleware = requireAuth(config);
+  const resolvedStaticDir = path.resolve(staticDir || path.join(process.cwd(), 'dist'));
+  const indexHtmlPath = path.join(resolvedStaticDir, 'index.html');
+  const hasWebDist = fs.existsSync(indexHtmlPath);
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-
-  // Restricted CORS from env allowlist (never wildcard '*' on authenticated endpoints)
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true); // curl / server-to-server
-        if (config.corsOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error('Origin tidak diizinkan oleh CORS.'));
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          connectSrc: [
+            "'self'",
+            'https://nominatim.openstreetmap.org',
+            'https://router.project-osrm.org',
+            'https://tile.openstreetmap.org',
+            'https://*.tile.openstreetmap.org',
+            'https://tile.openstreetmap.de',
+            'https://*.tile.openstreetmap.fr',
+            ...config.corsOrigins,
+          ],
+          frameAncestors: ["'self'"],
+        },
       },
-      credentials: false,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+
+  // Restricted CORS from env allowlist + same-origin requests (never wildcard '*')
+  app.use(
+    cors((req, callback) => {
+      const origin = req.header('origin');
+      const host = req.header('x-forwarded-host') || req.header('host') || '';
+      let isSameOrigin = false;
+      if (origin && host) {
+        try {
+          isSameOrigin = new URL(origin).host.toLowerCase() === host.toLowerCase();
+        } catch {
+          isSameOrigin = false;
+        }
+      }
+
+      const allowed = !origin || isSameOrigin || config.corsOrigins.includes(origin);
+      callback(allowed ? null : new Error('Origin tidak diizinkan oleh CORS.'), {
+        origin: allowed ? origin || true : false,
+        credentials: false,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+      });
     })
   );
 
@@ -115,20 +163,48 @@ export function createApp({ config, repo, storageMode }: CreateAppOptions) {
     return false;
   };
 
-  // --- 1. HEALTH CHECK ---
-  app.get(
-    '/api/health',
+  // --- 1. HEALTH CHECK (/health & /api/health) ---
+  const buildHealthHandler = (strictDbStatus: boolean) =>
     asyncHandler(async (_req, res) => {
+      const dbNotConfigured = databaseConfigured === false;
+      const nowIso = new Date().toISOString();
+
+      if (dbNotConfigured) {
+        res.status(200).json({
+          status: 'ok',
+          nama: 'KamOjek',
+          service: 'kamojek-api',
+          versi: config.appVersion || '1.0.0',
+          storageMode,
+          database: 'belum_terhubung',
+          databaseConnected: false,
+          mode: 'simulasi',
+          webAvailable: hasWebDist,
+          waktu: nowIso,
+          timestamp: nowIso,
+        });
+        return;
+      }
+
       const dbOk = await repo.ping();
-      res.status(dbOk ? 200 : 503).json({
+      const httpStatus = dbOk || !strictDbStatus ? 200 : 503;
+      res.status(httpStatus).json({
         status: dbOk ? 'ok' : 'degraded',
+        nama: 'KamOjek',
         service: 'kamojek-api',
+        versi: config.appVersion || '1.0.0',
         storageMode,
+        database: dbOk ? 'terhubung' : 'terputus',
         databaseConnected: dbOk,
-        timestamp: new Date().toISOString(),
+        mode: storageMode === 'postgres' ? 'production' : 'memory',
+        webAvailable: hasWebDist,
+        waktu: nowIso,
+        timestamp: nowIso,
       });
-    })
-  );
+    });
+
+  app.get('/health', buildHealthHandler(true));
+  app.get('/api/health', buildHealthHandler(true));
 
   // --- 2. PUBLIC CATALOGS (read-only) ---
   app.get(
@@ -964,7 +1040,62 @@ export function createApp({ config, repo, storageMode }: CreateAppOptions) {
     })
   );
 
-  // 404 fallback
+  // Unknown /api/* routes always return 404 JSON in Bahasa Indonesia
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint tidak ditemukan.' });
+  });
+
+  // Serve built frontend static assets (single-service Railway deployment: web + API)
+  if (hasWebDist) {
+    app.use(
+      express.static(resolvedStaticDir, {
+        index: false,
+        maxAge: '1d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+  }
+
+  // Root & SPA fallback for non-API GET/HEAD routes
+  app.get('*', (req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+
+    if (hasWebDist) {
+      if (req.path !== '/' && STATIC_ASSET_EXT_RE.test(req.path)) {
+        res.status(404).json({ error: 'File statis tidak ditemukan.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexHtmlPath);
+      return;
+    }
+
+    // Friendly fallback if backend runs standalone before frontend build exists
+    if (req.path === '/') {
+      res.status(200).json({
+        status: 'ok',
+        nama: 'KamOjek',
+        versi: config.appVersion || '1.0.0',
+        database: databaseConfigured === false ? 'belum_terhubung' : 'terhubung',
+        pesan: 'Server KamOjek aktif. Jalankan build web (npm run build) untuk menampilkan antarmuka.',
+        health: '/health',
+        apiHealth: '/api/health',
+        waktu: new Date().toISOString(),
+      });
+      return;
+    }
+
+    next();
+  });
+
+  // 404 fallback for unmatched routes/methods
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint tidak ditemukan.' });
   });
