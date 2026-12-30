@@ -81,95 +81,100 @@ export function GoogleLogo() {
   );
 }
 
-export function VehicleIcon({ id, size = 44 }: { id: VehicleId; size?: number }) {
-  const h = Math.round(size * 0.68);
-  switch (id) {
+export type ServiceIconId = VehicleId | 'desain';
+
+/**
+ * Unified KamOj line-icon set for Motor, Mobil, Kurir, Food, and Desain.
+ * All 5 icons share identical viewBox (0 0 24 24), uniform stroke weight,
+ * rounded caps/joins, currentColor (white in dark / black in light), and one subtle red accent.
+ */
+export function ServiceLineIcon({
+  service,
+  size = 24,
+  strokeWidth = 1.9,
+  accent = true,
+  className = '',
+}: {
+  service: ServiceIconId;
+  size?: number;
+  strokeWidth?: number;
+  accent?: boolean;
+  className?: string;
+}) {
+  const accentStroke = accent ? '#E51E2B' : 'currentColor';
+  const common = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    className: `shrink-0 ${className}`.trim(),
+    'aria-hidden': true as const,
+  };
+
+  switch (service) {
     case 'motor':
       return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <circle cx="15" cy="31" r="8" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <circle cx="15" cy="31" r="3" fill="#E51E2B" />
-          <circle cx="49" cy="31" r="8" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <circle cx="49" cy="31" r="3" fill="#E51E2B" />
-          <path
-            d="M17 24L25 14H36L42 22L51 24"
-            stroke="#E51E2B"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path d="M23 16H37L40 21H20L23 16Z" fill="#C81823" />
-          <path d="M40 10L46 12L49 23" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-          <rect x="20" y="13" width="13" height="4" rx="2" fill="#111111" />
-          <path d="M46 11H52" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
+        <svg {...common}>
+          <circle cx="5.5" cy="17" r="3" />
+          <circle cx="18.5" cy="17" r="3" />
+          <path d="M5.5 17H11l3-5.5h3.5" />
+          <path d="M8.5 11.5h5" />
+          <path d="M16 7.5h2l1.5 9.5" />
+          <path d="M17.5 11.5H20" stroke={accentStroke} />
         </svg>
       );
     case 'mobil':
       return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <path
-            d="M8 27L12 17C13.5 13.5 16.5 12 20.5 12H39C43 12 46.5 14 48.5 17.5L54 20.5C56 21.5 57 23.5 57 26V29H7V27Z"
-            fill="#F3F4F6"
-          />
-          <path d="M16 18L19.5 14.2H38L42.5 18H16Z" fill="#1F2937" />
-          <rect x="29" y="14" width="2" height="4.5" fill="#F3F4F6" />
-          <circle cx="17" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
-          <circle cx="47" cy="30" r="6" fill="#111111" stroke="#9CA3AF" strokeWidth="2" />
-          <rect x="52" y="23" width="4" height="2.5" rx="1" fill="#E51E2B" />
+        <svg {...common}>
+          <path d="M3.5 15.5v-2.2c0-.8.5-1.5 1.3-1.8L6.5 8c.4-.9 1.3-1.5 2.3-1.5h6.4c1 0 1.9.6 2.3 1.5l1.7 3.5c.8.3 1.3 1 1.3 1.8v2.2" />
+          <path d="M3.5 15.5h17" />
+          <path d="M6.8 11.5h10.4" />
+          <circle cx="7.2" cy="16.2" r="2.2" fill="none" />
+          <circle cx="16.8" cy="16.2" r="2.2" fill="none" />
+          <line x1="18.5" y1="13.5" x2="20" y2="13.5" stroke={accentStroke} />
         </svg>
       );
     case 'kurir':
       return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <rect x="8" y="8" width="17" height="15" rx="2.5" fill="#E51E2B" />
-          <path d="M8 13H25" stroke="#FFFFFF" strokeWidth="1.5" />
-          <path d="M16.5 8V23" stroke="#FFFFFF" strokeWidth="1.5" />
-          <circle cx="16" cy="31" r="7.5" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <circle cx="49" cy="31" r="7.5" fill="#181818" stroke="#6B7280" strokeWidth="2.5" />
-          <path
-            d="M17 25H34L42 22L50 25"
-            stroke="#FFFFFF"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path d="M40 12L45 13.5L48 24" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
+        <svg {...common}>
+          <path d="M12 3 20 7.2v9.6L12 21l-8-4.2V7.2L12 3Z" />
+          <path d="M4 7.2 12 11.4l8-4.2" />
+          <path d="M12 11.4V21" />
+          <path d="M8 5.1 16 9.3" stroke={accentStroke} />
         </svg>
       );
     case 'food':
       return (
-        <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-          <path
-            d="M12 29C12 18.5 20.9 10 32 10C43.1 10 52 18.5 52 29H12Z"
-            fill="#E51E2B"
-            stroke="#FFFFFF"
-            strokeWidth="2"
-          />
-          <circle cx="32" cy="8" r="3" fill="#FFFFFF" />
-          <path d="M20 22C22 17 26.5 14.5 31 14" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
-          <rect x="8" y="29" width="48" height="5" rx="2.5" fill="#F3F4F6" />
-          <rect x="20" y="34" width="24" height="2.5" rx="1.2" fill="#6B7280" />
+        <svg {...common}>
+          <path d="M3.5 17.5h17" />
+          <path d="M5.5 17.5a6.5 6.5 0 0 1 13 0" />
+          <path d="M8 19.8h8" />
+          <circle cx="12" cy="8.2" r="1.4" stroke={accentStroke} />
+          <path d="M9 14a3.4 3.4 0 0 1 3-2.4" stroke={accentStroke} />
+        </svg>
+      );
+    case 'desain':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4" width="17" height="16" rx="3" />
+          <path d="M12 7.5 15.2 13l-2.1 4h-2.2l-2.1-4L12 7.5Z" />
+          <path d="M12 7.5v4" />
+          <circle cx="12" cy="12.2" r="1" fill={accentStroke} stroke={accentStroke} />
         </svg>
       );
   }
 }
 
-export function DesignServiceIcon({ size = 44 }: { size?: number }) {
-  const h = Math.round(size * 0.68);
-  return (
-    <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
-      {/* Vector artboard frame */}
-      <rect x="10" y="6" width="44" height="30" rx="5" fill="#181818" stroke="#FFFFFF" strokeWidth="2" />
-      {/* Bezier curve */}
-      <path d="M16 28C22 12 42 12 48 28" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="16" cy="28" r="3" fill="#FFFFFF" />
-      <circle cx="48" cy="28" r="3" fill="#FFFFFF" />
-      {/* Stylus pen nib */}
-      <path d="M32 10L41 21L35 33H29L23 21L32 10Z" fill="#E51E2B" stroke="#FFFFFF" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M32 10V20" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="32" cy="22" r="2.2" fill="#FFFFFF" />
-    </svg>
-  );
+export function VehicleIcon({ id, size = 28 }: { id: VehicleId; size?: number }) {
+  return <ServiceLineIcon service={id} size={size} strokeWidth={1.85} />;
+}
+
+export function DesignServiceIcon({ size = 28 }: { size?: number }) {
+  return <ServiceLineIcon service="desain" size={size} strokeWidth={1.85} />;
 }
 
 export function IndonesiaFlag() {

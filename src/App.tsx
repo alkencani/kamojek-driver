@@ -19,8 +19,8 @@ import {
   Pencil,
   ShieldCheck,
   Shield,
-  Utensils,
-  Palette,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import {
   DEFAULT_INDONESIA_TARIFFS,
@@ -79,7 +79,7 @@ import {
   roundToStep,
   saveStorage,
 } from './utils/format';
-import { KamOjEmblem, KamOjekLogo, QrisBadge, VehicleIcon, DesignServiceIcon } from './components/Icons';
+import { KamOjEmblem, KamOjekLogo, QrisBadge, ServiceLineIcon, VehicleIcon } from './components/Icons';
 import { MapView } from './components/MapView';
 import { OnboardingFlow, OnboardingStep } from './components/OnboardingFlow';
 import { RouteSearchModal } from './components/RouteSearchModal';
@@ -92,6 +92,7 @@ import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
 import { getAuthToken, isBackendConfigured, kamojekApi } from './lib/api';
+import { useTheme } from './hooks/useTheme';
 
 const DEFAULT_USER: UserProfile = {
   name: '',
@@ -163,6 +164,7 @@ const STORAGE_KEYS = {
 };
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<UserProfile>(() => loadStorage(STORAGE_KEYS.user, DEFAULT_USER));
   const [orders, setOrders] = useState<RideOrder[]>(() => {
     const raw = loadStorage<RideOrder[]>(STORAGE_KEYS.orders, []);
@@ -1177,17 +1179,34 @@ export default function App() {
         </div>
       ) : null}
 
-      {/* Clear Admin entry button (top-right, home only) */}
+      {/* Clear Theme Toggle & Admin Entry Buttons (top-right, home only) */}
       {stage === 'home' && (
-        <button
-          type="button"
-          onClick={() => setStage('admin')}
-          aria-label="Buka Admin Dashboard (Simulasi)"
-          className="fixed top-4 right-4 z-[600] h-10 px-3.5 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
-        >
-          <Shield className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
-          <span>Admin</span>
-        </button>
+        <div className="fixed top-4 right-4 z-[600] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+            title={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+            className="h-10 px-3 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
+            ) : (
+              <Moon className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
+            )}
+            <span className="hidden sm:inline">{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStage('admin')}
+            aria-label="Buka Admin Dashboard (Simulasi)"
+            className="h-10 px-3.5 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
+          >
+            <Shield className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
+            <span>Admin</span>
+          </button>
+        </div>
       )}
 
       {/* HOME BOTTOM SHEET / DESKTOP DOCK (matches screenshots 7 & 11) */}
@@ -1208,7 +1227,7 @@ export default function App() {
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
-                  <Utensils className="w-4 h-4" />
+                  <ServiceLineIcon service="food" size={18} strokeWidth={2} accent={false} />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-white truncate">
@@ -1232,7 +1251,7 @@ export default function App() {
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
-                  <Palette className="w-4 h-4" />
+                  <ServiceLineIcon service="desain" size={18} strokeWidth={2} accent={false} />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-white truncate">
@@ -1255,7 +1274,7 @@ export default function App() {
           )}
 
           {/* Primary 5 Equal Services: Motor, Mobil, Kurir, Food, Desain */}
-          <div className="grid grid-cols-5 gap-1.5 pb-1.5">
+          <div className="grid grid-cols-5 gap-2 pb-1.5">
             {(['motor', 'mobil', 'kurir', 'food'] as VehicleId[]).map((vid) => {
               const v = VEHICLE_OPTIONS.find((item) => item.id === vid);
               if (!v) return null;
@@ -1266,21 +1285,23 @@ export default function App() {
                   key={v.id}
                   type="button"
                   onClick={() => handleSelectVehicle(v.id)}
-                  className={`relative min-h-[68px] flex flex-col items-center justify-center px-1 py-2 rounded-2xl transition-colors ${
+                  className={`relative h-[74px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-colors ${
                     active
-                      ? 'bg-[#2E1417] text-white border border-[#E51E2B]/70'
+                      ? 'bg-[#2E1417] text-white border-[1.5px] border-[#E51E2B]'
                       : vid === 'food' && hasOngoingFoodOrder
-                        ? 'bg-[#2A1517] text-white border border-[#E51E2B]/60'
-                        : 'bg-white/[0.03] text-white/85 hover:bg-white/[0.07] border border-white/[0.05]'
+                        ? 'bg-[#2A1517] text-white border border-[#E51E2B]/65'
+                        : 'bg-white/[0.04] text-white hover:bg-white/[0.08] border border-white/[0.08]'
                   }`}
                 >
                   {showFoodBadge && (
-                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#E51E2B] text-white text-[9px] font-extrabold flex items-center justify-center border border-[#181818]">
+                    <span className="absolute -top-1.5 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E51E2B] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-[#181818] leading-none tabular-nums shadow-sm">
                       {hasOngoingFoodOrder ? '•' : foodCartCount}
                     </span>
                   )}
-                  <VehicleIcon id={v.id} size={36} />
-                  <span className="text-[11px] font-bold mt-1 whitespace-nowrap">
+                  <span className="w-7 h-7 flex items-center justify-center">
+                    <ServiceLineIcon service={v.id} size={26} strokeWidth={1.9} />
+                  </span>
+                  <span className="text-[11px] font-bold leading-none whitespace-nowrap">
                     {v.shortName}
                   </span>
                 </button>
@@ -1290,19 +1311,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleOpenDesign('jual')}
-              className={`relative min-h-[68px] flex flex-col items-center justify-center px-1 py-2 rounded-2xl transition-colors ${
+              className={`relative h-[74px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-colors ${
                 latestActiveDesignOrder
-                  ? 'bg-[#2A1517] text-white border border-[#E51E2B]/60'
-                  : 'bg-white/[0.03] text-white/85 hover:bg-white/[0.07] border border-white/[0.05]'
+                  ? 'bg-[#2A1517] text-white border border-[#E51E2B]/65'
+                  : 'bg-white/[0.04] text-white hover:bg-white/[0.08] border border-white/[0.08]'
               }`}
             >
               {activeDesignOrders.length > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#E51E2B] text-white text-[9px] font-extrabold flex items-center justify-center border border-[#181818] tabular-nums">
+                <span className="absolute -top-1.5 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E51E2B] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-[#181818] leading-none tabular-nums shadow-sm">
                   {activeDesignOrders.length}
                 </span>
               )}
-              <DesignServiceIcon size={36} />
-              <span className="text-[11px] font-bold mt-1 whitespace-nowrap">Desain</span>
+              <span className="w-7 h-7 flex items-center justify-center">
+                <ServiceLineIcon service="desain" size={26} strokeWidth={1.9} />
+              </span>
+              <span className="text-[11px] font-bold leading-none whitespace-nowrap">Desain</span>
             </button>
           </div>
 
@@ -1462,8 +1485,8 @@ export default function App() {
               {/* Selected Vehicle Card + Fare Stepper */}
               <div className="rounded-3xl bg-[#242424] border border-white/[0.08] p-4 space-y-3.5">
                 <div className="flex items-start gap-3">
-                  <div className="pt-1 shrink-0">
-                    <VehicleIcon id={activeVehicleObj.id} size={56} />
+                  <div className="w-12 h-12 rounded-2xl bg-[#181818] border border-white/[0.08] flex items-center justify-center shrink-0">
+                    <VehicleIcon id={activeVehicleObj.id} size={30} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -1540,7 +1563,9 @@ export default function App() {
                     }}
                     className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.05] text-left transition-colors"
                   >
-                    <VehicleIcon id={v.id} size={48} />
+                    <span className="w-11 h-11 rounded-2xl bg-[#242424] border border-white/[0.08] flex items-center justify-center shrink-0">
+                      <VehicleIcon id={v.id} size={26} />
+                    </span>
                     <div className="flex-1 min-w-0">
                       <div className="text-[15px] font-bold text-white">{v.name}</div>
                       <div className="text-xs text-white/60 tabular-nums">
@@ -1786,6 +1811,8 @@ export default function App() {
         <AdminDashboard
           adminLoggedIn={adminLoggedIn}
           adminName={adminName}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onAdminLogin={(name) => {
             setAdminName(name);
             setAdminLoggedIn(true);
@@ -2024,6 +2051,8 @@ export default function App() {
         unreadCount={unreadCount}
         driverOnline={driverOnline}
         activeCityLabel={activeCityLabel}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onClose={() => setSidebarOpen(false)}
         onGoHome={() => {
           setSelectedVehicle('motor');

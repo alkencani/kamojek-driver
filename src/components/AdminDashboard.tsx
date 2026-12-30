@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   ClipboardList,
   Users,
-  Palette,
   Briefcase,
   BookOpen,
   SlidersHorizontal,
@@ -20,7 +19,10 @@ import {
   ArrowLeft,
   ShieldAlert,
   CheckCircle2,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { AppTheme } from '../hooks/useTheme';
 import {
   ADMIN_ORDER_STATUS_META,
   ADMIN_SERVICE_LABELS,
@@ -45,7 +47,7 @@ import {
   VehicleTariff,
 } from '../types';
 import { formatRupiah, formatShortDate } from '../utils/format';
-import { KamOjekLogo } from './Icons';
+import { KamOjekLogo, ServiceLineIcon } from './Icons';
 import {
   ConfirmDeleteModal,
   DesignItemFormModal,
@@ -58,6 +60,8 @@ import {
 interface AdminDashboardProps {
   adminLoggedIn: boolean;
   adminName: string;
+  theme?: AppTheme;
+  onToggleTheme?: () => void;
   onAdminLogin: (name: string) => void;
   onAdminLogout: () => void;
   onExitToApp: () => void;
@@ -115,7 +119,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: <LayoutDashboard className="w-4 h-4" /> },
   { id: 'order', label: 'Order', icon: <ClipboardList className="w-4 h-4" /> },
   { id: 'driver', label: 'Driver', icon: <Users className="w-4 h-4" /> },
-  { id: 'desain', label: 'Produk Desain', icon: <Palette className="w-4 h-4" /> },
+  { id: 'desain', label: 'Produk Desain', icon: <ServiceLineIcon service="desain" size={16} strokeWidth={1.9} accent={false} /> },
   { id: 'jasa', label: 'Jasa Desain', icon: <Briefcase className="w-4 h-4" /> },
   { id: 'ebook', label: 'Ebook', icon: <BookOpen className="w-4 h-4" /> },
   { id: 'tarif', label: 'Harga/Tarif', icon: <SlidersHorizontal className="w-4 h-4" /> },
@@ -171,6 +175,8 @@ export function AdminDashboard({
   onResetDefaultTariffs,
   promos,
   onPromosChange,
+  theme = 'dark',
+  onToggleTheme,
 }: AdminDashboardProps) {
   const [loginName, setLoginName] = useState(adminName || 'Admin KamOj');
   const [loginEmail, setLoginEmail] = useState('admin@kamojek.contoh');
@@ -378,16 +384,33 @@ export function AdminDashboard({
     return (
       <div className="fixed inset-0 z-[1100] bg-[#111111] text-white flex flex-col items-center justify-center p-5 overflow-y-auto animate-fade-in">
         <div className="w-full max-w-[440px] space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <KamOjekLogo size="sm" />
-            <button
-              type="button"
-              onClick={onExitToApp}
-              className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] text-xs font-bold text-white/85 flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Kembali</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+                  className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="w-4 h-4 text-[#E51E2B]" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-[#E51E2B]" />
+                  )}
+                  <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onExitToApp}
+                className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] border border-white/10 text-xs font-bold text-white/85 flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Kembali</span>
+              </button>
+            </div>
           </div>
 
           <div className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5">
@@ -594,6 +617,23 @@ export function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+                className="min-h-[38px] px-3 rounded-xl bg-[#242424] hover:bg-[#303030] border border-white/10 text-xs font-bold text-white whitespace-nowrap flex items-center gap-1.5"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-3.5 h-3.5 text-[#E51E2B]" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-[#E51E2B]" />
+                )}
+                <span className="hidden sm:inline">
+                  {theme === 'dark' ? 'Terang' : 'Gelap'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onExitToApp}

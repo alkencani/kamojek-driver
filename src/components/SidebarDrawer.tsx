@@ -2,9 +2,6 @@ import React from 'react';
 import {
   Car,
   Clock,
-  Package,
-  Utensils,
-  Palette,
   Globe,
   Bookmark,
   Truck,
@@ -19,9 +16,12 @@ import {
   MessageCircle,
   Instagram,
   Facebook,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { SidebarPage, UserProfile } from '../types';
-import { KamOjekLogo } from './Icons';
+import { AppTheme } from '../hooks/useTheme';
+import { KamOjekLogo, ServiceLineIcon } from './Icons';
 
 interface SidebarDrawerProps {
   open: boolean;
@@ -29,6 +29,8 @@ interface SidebarDrawerProps {
   unreadCount: number;
   driverOnline: boolean;
   activeCityLabel: string;
+  theme: AppTheme;
+  onToggleTheme: () => void;
   onClose: () => void;
   onGoHome: () => void;
   onOpenCourier: () => void;
@@ -45,6 +47,8 @@ export function SidebarDrawer({
   unreadCount,
   driverOnline,
   activeCityLabel,
+  theme,
+  onToggleTheme,
   onClose,
   onGoHome,
   onOpenCourier,
@@ -84,7 +88,7 @@ export function SidebarDrawer({
     },
     {
       label: 'Kurir',
-      icon: <Package className="w-5 h-5" />,
+      icon: <ServiceLineIcon service="kurir" size={20} strokeWidth={1.85} />,
       onClick: () => {
         onOpenCourier();
         onClose();
@@ -92,7 +96,7 @@ export function SidebarDrawer({
     },
     {
       label: 'Food',
-      icon: <Utensils className="w-5 h-5" />,
+      icon: <ServiceLineIcon service="food" size={20} strokeWidth={1.85} />,
       onClick: () => {
         onOpenFood();
         onClose();
@@ -100,7 +104,7 @@ export function SidebarDrawer({
     },
     {
       label: 'Desain & Ebook',
-      icon: <Palette className="w-5 h-5" />,
+      icon: <ServiceLineIcon service="desain" size={20} strokeWidth={1.85} />,
       onClick: () => {
         onOpenDesign();
         onClose();
@@ -248,6 +252,36 @@ export function SidebarDrawer({
               </button>
             ))}
           </nav>
+
+          {/* Theme Toggle Row */}
+          <div className="px-4 py-2">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+              className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[#242424] hover:bg-[#2E2E2E] border border-white/10 flex items-center justify-between gap-3 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2.5 text-sm font-bold text-white">
+                {theme === 'dark' ? (
+                  <Moon className="w-4 h-4 text-[#E51E2B]" />
+                ) : (
+                  <Sun className="w-4 h-4 text-[#E51E2B]" />
+                )}
+                <span>Tema: {theme === 'dark' ? 'Gelap' : 'Terang'}</span>
+              </span>
+              <span
+                className={`relative w-11 h-6 rounded-full transition-colors flex items-center px-0.5 ${
+                  theme === 'light' ? 'bg-[#E51E2B]' : 'bg-[#3A3A3A]'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    theme === 'light' ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Footer CTA: Mode pengemudi */}

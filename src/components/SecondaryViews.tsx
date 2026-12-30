@@ -41,6 +41,7 @@ import {
   VehicleTariff,
 } from '../types';
 import { formatDistance, formatPhoneDisplay, formatRupiah, formatShortDate } from '../utils/format';
+import { ServiceLineIcon } from './Icons';
 
 interface SecondaryViewsProps {
   page: SidebarPage;
@@ -235,14 +236,17 @@ export function SecondaryViews({
                         className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-white/55 tabular-nums truncate">
-                            {formatShortDate(dOrder.createdAt)} ·{' '}
-                            {dOrder.kind === 'jual_ebook'
-                              ? 'Jual Ebook'
-                              : dOrder.kind === 'jual_desain'
-                                ? 'Jual Desain'
-                                : 'Jasa Desain'}{' '}
-                            · Contoh
+                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums truncate">
+                            <ServiceLineIcon service="desain" size={15} strokeWidth={1.9} />
+                            <span className="truncate">
+                              {formatShortDate(dOrder.createdAt)} ·{' '}
+                              {dOrder.kind === 'jual_ebook'
+                                ? 'Jual Ebook'
+                                : dOrder.kind === 'jual_desain'
+                                  ? 'Jual Desain'
+                                  : 'Jasa Desain'}{' '}
+                              · Contoh
+                            </span>
                           </span>
                           <span className={`font-bold shrink-0 ${colorClass}`}>{stepLabel}</span>
                         </div>
@@ -280,8 +284,11 @@ export function SecondaryViews({
                         className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-white/55 tabular-nums">
-                            {formatShortDate(fo.createdAt)} · Food · {fo.regionName}
+                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums">
+                            <ServiceLineIcon service="food" size={15} strokeWidth={1.9} />
+                            <span>
+                              {formatShortDate(fo.createdAt)} · Food · {fo.regionName}
+                            </span>
                           </span>
                           <span className={`font-bold ${colorClass}`}>{stepLabel}</span>
                         </div>
@@ -310,9 +317,12 @@ export function SecondaryViews({
                         className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-white/55 tabular-nums">
-                            {formatShortDate(order.createdAt)} · {order.vehicleName}
-                            {order.regionName ? ` · ${order.regionName}` : ''}
+                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums">
+                            <ServiceLineIcon service={order.vehicleId} size={15} strokeWidth={1.9} />
+                            <span>
+                              {formatShortDate(order.createdAt)} · {order.vehicleName}
+                              {order.regionName ? ` · ${order.regionName}` : ''}
+                            </span>
                           </span>
                           <span className={`font-bold ${st.className}`}>{st.text}</span>
                         </div>
