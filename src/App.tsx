@@ -19,6 +19,7 @@ import {
   Pencil,
   ShieldCheck,
   Utensils,
+  Palette,
 } from 'lucide-react';
 import {
   INDONESIA_CENTER,
@@ -37,6 +38,8 @@ import {
   CartItem,
   Coordinates,
   CourierDetails,
+  DesignOrder,
+  DesignOrderStatus,
   DriverOffer,
   FoodOrder,
   FoodOrderStatus,
@@ -59,7 +62,7 @@ import {
   roundToStep,
   saveStorage,
 } from './utils/format';
-import { KamOjEmblem, KamOjekLogo, QrisBadge, VehicleIcon } from './components/Icons';
+import { KamOjEmblem, KamOjekLogo, QrisBadge, VehicleIcon, DesignServiceIcon } from './components/Icons';
 import { MapView } from './components/MapView';
 import { OnboardingFlow, OnboardingStep } from './components/OnboardingFlow';
 import { RouteSearchModal } from './components/RouteSearchModal';
@@ -69,6 +72,7 @@ import { DriverBidsSheet } from './components/DriverBidsSheet';
 import { SecondaryViews } from './components/SecondaryViews';
 import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
+import { DesignFlow } from './components/DesignFlow';
 
 const DEFAULT_USER: UserProfile = {
   name: '',
@@ -127,6 +131,7 @@ const STORAGE_KEYS = {
   foodCart: 'kamoj_v3_food_cart',
   foodOrders: 'kamoj_v3_food_orders',
   activeFoodOrderId: 'kamoj_v3_active_food_order_id',
+  designOrders: 'kamoj_v3_design_orders',
 };
 
 export default function App() {
@@ -194,6 +199,14 @@ export default function App() {
   );
   const returnToFoodRef = useRef(false);
 
+  // Design state (localStorage simulation)
+  const [designOrders, setDesignOrders] = useState<DesignOrder[]>(() =>
+    loadStorage(STORAGE_KEYS.designOrders, [])
+  );
+  const [designInitialTab, setDesignInitialTab] = useState<
+    'jual' | 'jasa' | 'ebook' | 'pesanan'
+  >('jual');
+
   // Persist user data
   useEffect(() => saveStorage(STORAGE_KEYS.user, user), [user]);
   useEffect(() => saveStorage(STORAGE_KEYS.orders, orders), [orders]);
@@ -208,6 +221,7 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.foodCart, foodCart), [foodCart]);
   useEffect(() => saveStorage(STORAGE_KEYS.foodOrders, foodOrders), [foodOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.activeFoodOrderId, activeFoodOrderId), [activeFoodOrderId]);
+  useEffect(() => saveStorage(STORAGE_KEYS.designOrders, designOrders), [designOrders]);
 
   // Auto-detect GPS when returning user opens app without a selected city
   useEffect(() => {
@@ -806,6 +820,65 @@ export default function App() {
     pushToast('Pesanan Food dibatalkan');
   };
 
+  // Design handlers (localStorage simulation)
+  const activeDesignOrders = useMemo(
+    () =>
+      designOrders.filter(
+        (o) => o.status === 'menunggu_konfirmasi' || o.status === 'diproses'
+      ),
+    [designOrders]
+  );
+  const latestActiveDesignOrder = activeDesignOrders[0] || null;
+
+  const handleOpenDesign = (tab: 'jual' | 'jasa' | 'ebook' | 'pesanan' = 'jual') => {
+    setDesignInitialTab(tab);
+    setStage('desain');
+  };
+
+  const handleCreateDesignOrder = (
+    input: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>
+  ): DesignOrder => {
+    const prefix =
+      input.kind === 'jual_ebook' ? 'KME' : input.kind === 'jual_desain' ? 'KMD' : 'KMJ';
+    const order: DesignOrder = {
+      ...input,
+      id: `${prefix}-${Date.now().toString().slice(-6)}`,
+      createdAt: new Date().toISOString(),
+      status: 'menunggu_konfirmasi',
+      isSample: true,
+    };
+    setDesignOrders((prev) => [order, ...prev]);
+    const label = input.kind === 'jual_ebook' ? 'Ebook' : 'Desain';
+    pushAppNotification(
+      `Pesanan ${label} dibuat (simulasi)`,
+      `${order.id} · ${order.title} — status menunggu konfirmasi.`
+    );
+    return order;
+  };
+
+  const handleAdvanceDesignOrderStatus = (orderId: string, nextStatus: DesignOrderStatus) => {
+    const target = designOrders.find((o) => o.id === orderId);
+    setDesignOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
+    );
+    if (!target) return;
+    if (nextStatus === 'diproses') {
+      pushToast('Status diperbarui (Demo)', `${target.id} sekarang Diproses.`);
+    } else if (nextStatus === 'selesai') {
+      pushAppNotification(
+        'Pesanan Desain selesai (simulasi)',
+        `${target.id} · ${target.title} ditandai selesai.`
+      );
+    }
+  };
+
+  const handleCancelDesignOrder = (orderId: string) => {
+    setDesignOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status: 'dibatalkan' } : o))
+    );
+    pushToast('Pesanan Desain dibatalkan');
+  };
+
   const quickSuggestions: Place[] = useMemo(() => {
     if (activeRegion?.suggestedPlaces?.length) {
       return activeRegion.suggestedPlaces.slice(0, 4);
@@ -935,8 +1008,39 @@ export default function App() {
             </button>
           )}
 
-          {/* Primary 4 Equal Services: Motor, Mobil, Kurir, Food */}
-          <div className="grid grid-cols-4 gap-2 pb-1.5">
+          {/* Ongoing Design order banner */}
+          {latestActiveDesignOrder && (
+            <button
+              type="button"
+              onClick={() => handleOpenDesign('pesanan')}
+              className="w-full mb-2.5 px-3.5 py-2.5 rounded-2xl bg-[#241618] border border-white/15 flex items-center justify-between gap-2.5 text-left hover:bg-[#2F1B1E] transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
+                  <Palette className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-white truncate">
+                    {latestActiveDesignOrder.kind === 'jual_ebook'
+                      ? 'Pesanan Ebook'
+                      : 'Pesanan Desain'}{' '}
+                    · {latestActiveDesignOrder.title}
+                  </div>
+                  <div className="text-[11px] text-white/70 truncate">
+                    {latestActiveDesignOrder.id} ·{' '}
+                    {latestActiveDesignOrder.status === 'diproses'
+                      ? 'Diproses'
+                      : 'Menunggu konfirmasi'}{' '}
+                    (simulasi)
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-white/70 shrink-0" />
+            </button>
+          )}
+
+          {/* Primary 5 Equal Services: Motor, Mobil, Kurir, Food, Desain */}
+          <div className="grid grid-cols-5 gap-1.5 pb-1.5">
             {(['motor', 'mobil', 'kurir', 'food'] as VehicleId[]).map((vid) => {
               const v = VEHICLE_OPTIONS.find((item) => item.id === vid);
               if (!v) return null;
@@ -951,7 +1055,7 @@ export default function App() {
                   key={v.id}
                   type="button"
                   onClick={() => handleSelectVehicle(v.id)}
-                  className={`relative flex flex-col items-center justify-center px-1.5 py-2 rounded-2xl transition-colors ${
+                  className={`relative min-h-[68px] flex flex-col items-center justify-center px-1 py-2 rounded-2xl transition-colors ${
                     active
                       ? 'bg-[#2E1417] text-white border border-[#E51E2B]/70'
                       : vid === 'food' && hasOngoingFoodOrder
@@ -960,17 +1064,35 @@ export default function App() {
                   }`}
                 >
                   {showFoodBadge && (
-                    <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#E51E2B] text-white text-[9px] font-extrabold flex items-center justify-center border border-[#181818]">
+                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#E51E2B] text-white text-[9px] font-extrabold flex items-center justify-center border border-[#181818]">
                       {hasOngoingFoodOrder ? '•' : foodCartCount}
                     </span>
                   )}
-                  <VehicleIcon id={v.id} size={44} />
+                  <VehicleIcon id={v.id} size={36} />
                   <span className="text-[11px] font-bold mt-1 whitespace-nowrap">
                     {v.shortName}
                   </span>
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => handleOpenDesign('jual')}
+              className={`relative min-h-[68px] flex flex-col items-center justify-center px-1 py-2 rounded-2xl transition-colors ${
+                latestActiveDesignOrder
+                  ? 'bg-[#2A1517] text-white border border-[#E51E2B]/60'
+                  : 'bg-white/[0.03] text-white/85 hover:bg-white/[0.07] border border-white/[0.05]'
+              }`}
+            >
+              {activeDesignOrders.length > 0 && (
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#E51E2B] text-white text-[9px] font-extrabold flex items-center justify-center border border-[#181818] tabular-nums">
+                  {activeDesignOrders.length}
+                </span>
+              )}
+              <DesignServiceIcon size={36} />
+              <span className="text-[11px] font-bold mt-1 whitespace-nowrap">Desain</span>
+            </button>
           </div>
 
           {/* Secondary Ride Variants (Jok Luas, 6 kursi) */}
@@ -1455,6 +1577,20 @@ export default function App() {
         />
       )}
 
+      {/* KAMOJEK DESAIN FLOW */}
+      {stage === 'desain' && (
+        <DesignFlow
+          user={user}
+          designOrders={designOrders}
+          initialTab={designInitialTab}
+          onClose={() => setStage('home')}
+          onCreateDesignOrder={handleCreateDesignOrder}
+          onAdvanceDesignOrderStatus={handleAdvanceDesignOrderStatus}
+          onCancelDesignOrder={handleCancelDesignOrder}
+          onTriggerToast={pushToast}
+        />
+      )}
+
       {/* COURIER DETAILS SHEET */}
       {stage === 'courier_details' && (
         <CourierDetailsSheet
@@ -1617,6 +1753,7 @@ export default function App() {
           setStage('courier_map');
         }}
         onOpenFood={() => setStage('food')}
+        onOpenDesign={() => handleOpenDesign('jual')}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onOpenPage={(p) => setSecondaryPage(p)}
       />
@@ -1628,6 +1765,7 @@ export default function App() {
           user={user}
           orders={orders}
           foodOrders={foodOrders}
+          designOrders={designOrders}
           savedPlaces={savedPlaces}
           notifications={notifications}
           driverOnline={driverOnline}

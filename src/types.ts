@@ -212,6 +212,87 @@ export interface RideOrder {
   isIntercity?: boolean;
 }
 
+export type DesignCategory = 'Semua' | 'WPAP' | 'Poster' | 'Vektor' | 'Stiker';
+
+export type EbookCategory = 'Semua' | 'Desain' | 'Bisnis' | 'Tutorial' | 'Motivasi';
+
+export type DesignServiceType = 'logo' | 'poster' | 'wpap_custom' | 'konten_sosmed';
+
+export type DesignOrderKind = 'jual_desain' | 'jasa_desain' | 'jual_ebook';
+
+export type DesignOrderStatus =
+  | 'menunggu_konfirmasi'
+  | 'diproses'
+  | 'selesai'
+  | 'dibatalkan';
+
+export interface EbookPreviewPage {
+  pageLabel: string;
+  heading: string;
+  paragraphs: string[];
+}
+
+export interface EbookItem {
+  id: string;
+  title: string;
+  author: string;
+  category: Exclude<EbookCategory, 'Semua'>;
+  pages: number;
+  formats: string[];
+  price: number;
+  synopsis: string;
+  previewPages: EbookPreviewPage[];
+  coverUrl?: string;
+  svgCoverId?: 'workflow' | 'ridge';
+  isSample: true;
+}
+
+export interface DesignItem {
+  id: string;
+  title: string;
+  category: Exclude<DesignCategory, 'Semua'>;
+  price: number;
+  description: string;
+  formats: string[];
+  resolutionNote: string;
+  imageUrl?: string;
+  stickerPackId?: 'jalanan' | 'ekspresi';
+  aspect: 'portrait' | 'square';
+  isSample: true;
+}
+
+export interface DesignServicePackage {
+  id: DesignServiceType;
+  title: string;
+  priceMin: number;
+  priceMax: number;
+  etaDays: string;
+  description: string;
+  deliverables: string;
+  isSample: true;
+}
+
+export interface DesignOrder {
+  id: string;
+  kind: DesignOrderKind;
+  createdAt: string;
+  status: DesignOrderStatus;
+  title: string;
+  categoryLabel: string;
+  priceLabel: string;
+  numericPrice?: number;
+  formats?: string[];
+  customerName: string;
+  contact: string;
+  deadline?: string;
+  notes: string;
+  designItemId?: string;
+  ebookId?: string;
+  pageCount?: number;
+  serviceType?: DesignServiceType;
+  isSample: true;
+}
+
 export interface AppNotification {
   id: string;
   title: string;
@@ -240,4 +321,5 @@ export type BookingStage =
   | 'courier_details'
   | 'driver_bids'
   | 'active_trip'
-  | 'food';
+  | 'food'
+  | 'desain';

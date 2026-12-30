@@ -27,8 +27,10 @@ import {
   getRegionById,
 } from '../data/indonesia';
 import { FOOD_STATUS_STEPS } from '../data/food';
+import { DESIGN_STATUS_STEPS } from '../data/design';
 import {
   AppNotification,
+  DesignOrder,
   FoodOrder,
   Place,
   RegionTariffTable,
@@ -45,6 +47,7 @@ interface SecondaryViewsProps {
   user: UserProfile;
   orders: RideOrder[];
   foodOrders: FoodOrder[];
+  designOrders: DesignOrder[];
   savedPlaces: Place[];
   notifications: AppNotification[];
   driverOnline: boolean;
@@ -80,6 +83,7 @@ export function SecondaryViews({
   user,
   orders,
   foodOrders,
+  designOrders,
   savedPlaces,
   notifications,
   driverOnline,
@@ -201,16 +205,64 @@ export function SecondaryViews({
           {/* RIWAYAT PERMINTAAN */}
           {page === 'riwayat' && (
             <>
-              {orders.length === 0 && foodOrders.length === 0 ? (
+              {orders.length === 0 && foodOrders.length === 0 && designOrders.length === 0 ? (
                 <div className="py-16 text-center">
                   <Clock className="w-10 h-10 text-white/25 mx-auto mb-3" />
-                  <p className="text-sm font-semibold text-white/75">Belum ada riwayat perjalanan</p>
+                  <p className="text-sm font-semibold text-white/75">Belum ada riwayat permintaan</p>
                   <p className="text-xs text-white/45 mt-1">
-                    Pesanan motor, mobil, kurir, dan Food Anda akan tercatat di sini.
+                    Pesanan motor, mobil, kurir, Food, dan Desain Anda akan tercatat di sini.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
+                  {designOrders.map((dOrder) => {
+                    const stepLabel =
+                      dOrder.status === 'dibatalkan'
+                        ? 'Dibatalkan'
+                        : DESIGN_STATUS_STEPS.find((s) => s.id === dOrder.status)?.label ||
+                          dOrder.status;
+                    const colorClass =
+                      dOrder.status === 'selesai'
+                        ? 'text-emerald-400'
+                        : dOrder.status === 'dibatalkan'
+                          ? 'text-red-400'
+                          : dOrder.status === 'diproses'
+                            ? 'text-[#FF6B74]'
+                            : 'text-amber-300';
+                    return (
+                      <article
+                        key={dOrder.id}
+                        className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-white/55 tabular-nums truncate">
+                            {formatShortDate(dOrder.createdAt)} ·{' '}
+                            {dOrder.kind === 'jual_ebook'
+                              ? 'Jual Ebook'
+                              : dOrder.kind === 'jual_desain'
+                                ? 'Jual Desain'
+                                : 'Jasa Desain'}{' '}
+                            · Contoh
+                          </span>
+                          <span className={`font-bold shrink-0 ${colorClass}`}>{stepLabel}</span>
+                        </div>
+                        <div className="text-sm font-extrabold text-white truncate">
+                          {dOrder.title}
+                        </div>
+                        <div className="text-xs text-white/65 truncate">
+                          {dOrder.id} · {dOrder.customerName}
+                          {dOrder.pageCount ? ` · ${dOrder.pageCount} hal` : ''}
+                          {dOrder.deadline ? ` · Deadline ${dOrder.deadline}` : ''}
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-xs">
+                          <span className="text-white/50 truncate">Simulasi lokal</span>
+                          <span className="text-sm font-extrabold text-white tabular-nums">
+                            {dOrder.priceLabel}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
                   {foodOrders.map((fo) => {
                     const stepLabel =
                       fo.status === 'dibatalkan'

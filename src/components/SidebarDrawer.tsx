@@ -4,6 +4,7 @@ import {
   Clock,
   Package,
   Utensils,
+  Palette,
   Globe,
   Bookmark,
   Truck,
@@ -31,6 +32,7 @@ interface SidebarDrawerProps {
   onGoHome: () => void;
   onOpenCourier: () => void;
   onOpenFood: () => void;
+  onOpenDesign: () => void;
   onOpenCityPicker: () => void;
   onOpenPage: (page: SidebarPage) => void;
 }
@@ -45,6 +47,7 @@ export function SidebarDrawer({
   onGoHome,
   onOpenCourier,
   onOpenFood,
+  onOpenDesign,
   onOpenCityPicker,
   onOpenPage,
 }: SidebarDrawerProps) {
@@ -89,6 +92,14 @@ export function SidebarDrawer({
       icon: <Utensils className="w-5 h-5" />,
       onClick: () => {
         onOpenFood();
+        onClose();
+      },
+    },
+    {
+      label: 'Desain & Ebook',
+      icon: <Palette className="w-5 h-5" />,
+      onClick: () => {
+        onOpenDesign();
         onClose();
       },
     },

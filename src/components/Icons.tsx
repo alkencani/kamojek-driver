@@ -188,6 +188,24 @@ export function VehicleIcon({ id, size = 44 }: { id: VehicleId; size?: number })
   }
 }
 
+export function DesignServiceIcon({ size = 44 }: { size?: number }) {
+  const h = Math.round(size * 0.68);
+  return (
+    <svg width={size} height={h} viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      {/* Vector artboard frame */}
+      <rect x="10" y="6" width="44" height="30" rx="5" fill="#181818" stroke="#FFFFFF" strokeWidth="2" />
+      {/* Bezier curve */}
+      <path d="M16 28C22 12 42 12 48 28" stroke="#E51E2B" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="16" cy="28" r="3" fill="#FFFFFF" />
+      <circle cx="48" cy="28" r="3" fill="#FFFFFF" />
+      {/* Stylus pen nib */}
+      <path d="M32 10L41 21L35 33H29L23 21L32 10Z" fill="#E51E2B" stroke="#FFFFFF" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M32 10V20" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="32" cy="22" r="2.2" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
 export function IndonesiaFlag() {
   return (
     <span className="inline-flex flex-col w-6 h-4 rounded-[3px] overflow-hidden shrink-0 border border-white/15" aria-hidden="true">
