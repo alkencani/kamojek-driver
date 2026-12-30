@@ -101,14 +101,14 @@ Catatan: bila `DATABASE_URL` kosong di mode **development**, `npm run server:dev
 
 ---
 
-## 6. Deploy ke Railway (Satu Service: Web + API)
-File konfigurasi **`railway.json`** sudah tersedia di root repo sehingga Railway langsung menjalankan satu service yang melayani aplikasi web KamOjek (`GET /`) dan API (`/api/...`).
+## 6. Deploy ke Railway (Satu Service: Web + API via Dockerfile Node 22 LTS)
+File konfigurasi **`railway.json`** (`builder: "DOCKERFILE"`) dan **`Dockerfile`** (multi-stage Node 22 LTS) sudah tersedia di root repo sehingga Railway tidak memakai Nixpacks (`node@26`) dan langsung membangun satu image yang melayani aplikasi web KamOjek (`GET /`) serta API (`/api/...`).
 
 | Pengaturan Railway | Nilai |
 | --- | --- |
 | **Root Directory** | `/` (kosong / root repo) |
-| **Build Command** | `npm run build:prod` *(build Vite `dist/` + bundle server `dist-server/index.js`)* |
-| **Start Command** | `npm start` *(menjalankan `node dist-server/index.js`, listen di `0.0.0.0` dan `process.env.PORT`)* |
+| **Builder** | `DOCKERFILE` (`Dockerfile` multi-stage Node 22 LTS, `npm ci --legacy-peer-deps`, `npm run build:prod`) |
+| **Start Command** | `CMD ["node", "dist-server/index.js"]` *(listen di `0.0.0.0` dan `process.env.PORT`)* |
 | **Healthcheck Path** | `/health` |
 | **Domain** | Generate Domain di **Settings → Networking** Railway (otomatis diizinkan oleh same-origin CORS & `RAILWAY_PUBLIC_DOMAIN`) |
 

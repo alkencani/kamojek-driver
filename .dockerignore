@@ -1,0 +1,16 @@
+.git
+.github
+.aistudio
+.vscode
+node_modules
+dist
+dist-server
+android
+out-apk
+coverage
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+APK.md
