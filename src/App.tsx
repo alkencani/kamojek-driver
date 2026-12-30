@@ -23,7 +23,6 @@ import {
   Palette,
 } from 'lucide-react';
 import {
-  INDONESIA_CENTER,
   DEFAULT_INDONESIA_TARIFFS,
   PARCEL_SIZES,
   VEHICLE_OPTIONS,
@@ -104,12 +103,12 @@ const DEFAULT_USER: UserProfile = {
 };
 
 const INITIAL_PICKUP: Place = {
-  id: 'indonesia-overview',
-  name: 'Pilih lokasi Anda',
-  address: 'Seluruh Indonesia',
-  lat: INDONESIA_CENTER.lat,
-  lng: INDONESIA_CENTER.lng,
-  category: 'Indonesia',
+  id: 'city-jakarta',
+  name: 'Pusat Jakarta',
+  address: 'Jakarta, DKI Jakarta',
+  lat: -6.2088,
+  lng: 106.8456,
+  category: 'Pusat Kota',
 };
 
 const INITIAL_NOTIFICATIONS: AppNotification[] = [
@@ -173,11 +172,12 @@ export default function App() {
     loadStorage(STORAGE_KEYS.driverOnline, false)
   );
   const [activeRegionId, setActiveRegionId] = useState<string>(() =>
-    loadStorage(STORAGE_KEYS.regionId, 'default')
+    loadStorage(STORAGE_KEYS.regionId, 'jakarta')
   );
-  const [activeCityLabel, setActiveCityLabel] = useState<string>(() =>
-    loadStorage(STORAGE_KEYS.cityLabel, 'Indonesia')
-  );
+  const [activeCityLabel, setActiveCityLabel] = useState<string>(() => {
+    const saved = loadStorage<string>(STORAGE_KEYS.cityLabel, 'Jakarta');
+    return !saved || saved === 'Indonesia' ? 'Jakarta' : saved;
+  });
   const [citySelected, setCitySelected] = useState<boolean>(() =>
     loadStorage(STORAGE_KEYS.citySelected, false)
   );
@@ -199,11 +199,18 @@ export default function App() {
   const [quietRide, setQuietRide] = useState(false);
 
   // Booking state
-  const [pickup, setPickup] = useState<Place>(() => loadStorage(STORAGE_KEYS.pickup, INITIAL_PICKUP));
+  const [pickup, setPickup] = useState<Place>(() => {
+    const saved = loadStorage<Place>(STORAGE_KEYS.pickup, INITIAL_PICKUP);
+    if (!saved || saved.id === 'indonesia-overview' || !Number.isFinite(saved.lat) || !Number.isFinite(saved.lng)) {
+      return INITIAL_PICKUP;
+    }
+    return saved;
+  });
   const [destination, setDestination] = useState<Place | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleId>('motor');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris');
   const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
+  const [isFallbackRoute, setIsFallbackRoute] = useState<boolean>(false);
   const [routeDistanceKm, setRouteDistanceKm] = useState<number>(0);
   const [routeDurationMin, setRouteDurationMin] = useState<number>(0);
   const [customFare, setCustomFare] = useState<number | null>(null);
@@ -328,23 +335,32 @@ export default function App() {
     pushToast(title, body);
   };
 
-  // Fetch road route from OSRM with instant Haversine fallback
+  // Fetch road route from free public OSRM with instant straight-line fallback
   useEffect(() => {
     if (!destination) {
       setRouteCoords([]);
+      setIsFallbackRoute(false);
       setRouteDistanceKm(0);
       setRouteDurationMin(0);
       return;
     }
 
+    const fallbackLine: [number, number][] = [
+      [pickup.lat, pickup.lng],
+      [destination.lat, destination.lng],
+    ];
     const fallbackDist = Math.max(0.6, haversineKm(pickup, destination) * 1.28);
     setRouteDistanceKm(fallbackDist);
     setRouteDurationMin(estimateDurationMinutes(fallbackDist, selectedVehicle));
+    setRouteCoords(fallbackLine);
+    setIsFallbackRoute(true);
 
     let cancelled = false;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 6000);
     const url = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
 
-    fetch(url)
+    fetch(url, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('OSRM failed'))))
       .then((data) => {
         if (cancelled) return;
@@ -355,6 +371,7 @@ export default function App() {
         );
         if (coords.length >= 2) {
           setRouteCoords(coords);
+          setIsFallbackRoute(false);
           const km = (route.distance || 0) / 1000;
           const min = Math.max(2, Math.round((route.duration || 0) / 60));
           if (km > 0) setRouteDistanceKm(km);
@@ -363,16 +380,26 @@ export default function App() {
       })
       .catch(() => {
         if (cancelled) return;
-        setRouteCoords([
-          [pickup.lat, pickup.lng],
-          [destination.lat, destination.lng],
-        ]);
+        setRouteCoords(fallbackLine);
+        setIsFallbackRoute(true);
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
       });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
-  }, [pickup.lat, pickup.lng, destination?.id, selectedVehicle]);
+  }, [
+    pickup.lat,
+    pickup.lng,
+    destination?.id,
+    destination?.lat,
+    destination?.lng,
+    selectedVehicle,
+  ]);
 
   const activeRegion = useMemo(() => getRegionById(activeRegionId), [activeRegionId]);
 
@@ -952,14 +979,18 @@ export default function App() {
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#141414] text-white overflow-hidden select-none sm:select-auto">
-      {/* FULL-VIEWPORT INTERACTIVE DARK MAP */}
+      {/* FULL-VIEWPORT INTERACTIVE BRIGHT OPENSTREETMAP */}
       <MapView
         pickup={pickup}
         destination={destination}
         locationEnabled={user.locationEnabled}
         citySelected={citySelected}
+        activeCityLabel={activeCityLabel}
         stage={stage}
+        selectedVehicle={selectedVehicle}
+        activeOrder={activeOrder}
         routeCoords={routeCoords}
+        isFallbackRoute={isFallbackRoute}
         onPickupChange={setPickup}
         onEnableLocationClick={() => setCityPickerOpen(true)}
         onPickupCardClick={() => {

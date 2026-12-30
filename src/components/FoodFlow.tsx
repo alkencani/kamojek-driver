@@ -42,6 +42,7 @@ import {
   Restaurant,
 } from '../types';
 import { formatDistance, formatRupiah, haversineKm } from '../utils/format';
+import { attachOsmTileLayer } from '../utils/osmTiles';
 import { QrisBadge } from './Icons';
 
 interface FoodFlowProps {
@@ -90,15 +91,13 @@ function FoodRouteMiniMap({
       center: [destination.lat, destination.lng],
       zoom: 13,
       zoomControl: false,
-      attributionControl: false,
+      attributionControl: true,
       dragging: false,
       scrollWheelZoom: false,
       doubleClickZoom: false,
     });
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
-      maxZoom: 18,
-    }).addTo(map);
+    map.attributionControl.setPrefix(false);
+    const cleanupTiles = attachOsmTileLayer(map, 18);
 
     const restoIcon = L.divIcon({
       className: 'kamoj-food-pin',
@@ -108,30 +107,26 @@ function FoodRouteMiniMap({
     });
     const destIcon = L.divIcon({
       className: 'kamoj-food-dest',
-      iconSize: [24, 24],
-      iconAnchor: [12, 12],
-      html: `<div style="width:20px;height:20px;border-radius:999px;background:#FFFFFF;border:4px solid #111111;box-shadow:0 4px 12px rgba(0,0,0,0.5);"></div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+      html: `<div style="width:22px;height:22px;border-radius:999px;background:#2563EB;border:3px solid #FFFFFF;box-shadow:0 4px 12px rgba(15,23,42,0.35);"></div>`,
     });
 
+    const pts: [number, number][] = [
+      [restaurant.lat, restaurant.lng],
+      [destination.lat, destination.lng],
+    ];
+    L.polyline(pts, { color: '#FFFFFF', weight: 7, opacity: 0.9 }).addTo(map);
+    L.polyline(pts, { color: '#E51E2B', weight: 4, dashArray: '6 6' }).addTo(map);
     L.marker([restaurant.lat, restaurant.lng], { icon: restoIcon }).addTo(map);
     L.marker([destination.lat, destination.lng], { icon: destIcon }).addTo(map);
-    L.polyline(
-      [
-        [restaurant.lat, restaurant.lng],
-        [destination.lat, destination.lng],
-      ],
-      { color: '#E51E2B', weight: 4, dashArray: '6 6' }
-    ).addTo(map);
 
-    map.fitBounds(
-      L.latLngBounds([
-        [restaurant.lat, restaurant.lng],
-        [destination.lat, destination.lng],
-      ]),
-      { padding: [32, 32], maxZoom: 15 }
-    );
+    map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 15 });
+    const t = window.setTimeout(() => map.invalidateSize({ animate: false }), 150);
 
     return () => {
+      window.clearTimeout(t);
+      cleanupTiles();
       map.remove();
     };
   }, [restaurant.lat, restaurant.lng, destination.lat, destination.lng]);
@@ -139,8 +134,8 @@ function FoodRouteMiniMap({
   return (
     <div
       ref={ref}
-      className="w-full h-40 rounded-2xl overflow-hidden border border-white/10 bg-[#141414]"
-      aria-label="Peta pengantaran KamOjek Food"
+      className="w-full h-40 rounded-2xl overflow-hidden border border-white/15 bg-[#e9edf0]"
+      aria-label="Peta pengantaran OpenStreetMap KamOjek Food"
     />
   );
 }
