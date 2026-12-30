@@ -48,6 +48,15 @@ const PICKUP_EDITABLE_STAGES: BookingStage[] = [
   'fare_offer',
 ];
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function MapView({
   pickup,
   destination,
@@ -68,10 +77,13 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const pickupMarkerRef = useRef<L.Marker | null>(null);
+  const radarMarkerRef = useRef<L.Marker | null>(null);
   const destMarkerRef = useRef<L.Marker | null>(null);
   const activeDriverMarkerRef = useRef<L.Marker | null>(null);
+  const activeDriverKeyRef = useRef<string>('');
   const userDotRef = useRef<L.CircleMarker | null>(null);
   const userRadiusRef = useRef<L.Circle | null>(null);
+  const routeOuterHaloRef = useRef<L.Polyline | null>(null);
   const routeCasingRef = useRef<L.Polyline | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
   const driverMarkersRef = useRef<L.Marker[]>([]);
@@ -239,20 +251,20 @@ export function MapView({
     }
   };
 
-  // Initialize Leaflet map once with bright CARTO basemap tiles (zero API key)
+  // Initialize Leaflet map once with bright Esri World Street Map tiles (zero API key)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
       center: [pickup.lat, pickup.lng],
-      zoom: locationEnabled ? 15 : 13,
+      zoom: locationEnabled ? 16 : 15,
       zoomControl: false,
       attributionControl: true,
       preferCanvas: false,
     });
 
     map.attributionControl.setPrefix(false);
-    tileControllerRef.current = attachMapTileController(map, 20, setTileStatus);
+    tileControllerRef.current = attachMapTileController(map, 19, setTileStatus);
 
     mapRef.current = map;
 
@@ -316,10 +328,12 @@ export function MapView({
       map.remove();
       mapRef.current = null;
       pickupMarkerRef.current = null;
+      radarMarkerRef.current = null;
       destMarkerRef.current = null;
       activeDriverMarkerRef.current = null;
       userDotRef.current = null;
       userRadiusRef.current = null;
+      routeOuterHaloRef.current = null;
       routeCasingRef.current = null;
       routeLineRef.current = null;
       driverMarkersRef.current = [];
@@ -370,16 +384,16 @@ export function MapView({
 
     const isEditable = PICKUP_EDITABLE_STAGES.includes(stage);
 
-    // Compact plain blue-red KamOj pickup pin (no car/vehicle/box icon inside)
+    // Compact high-contrast KamOj pickup pin (crisp outer ring over bright Esri streets)
     const pinHtml = `
       <div class="kamoj-pin-body" style="display:flex;flex-direction:column;align-items:center;position:relative;width:28px;height:36px;transition:transform 180ms cubic-bezier(0.22,1,0.36,1);">
-        <div style="width:22px;height:22px;border-radius:999px;background:#E51E2B;padding:2.5px;box-shadow:0 4px 12px rgba(15,23,42,0.36);display:flex;align-items:center;justify-content:center;border:1.5px solid #FFFFFF;">
+        <div style="width:22px;height:22px;border-radius:999px;background:#E51E2B;padding:2.5px;box-shadow:0 0 0 1.5px rgba(15,23,42,0.58), 0 5px 14px rgba(15,23,42,0.42);display:flex;align-items:center;justify-content:center;border:1.5px solid #FFFFFF;">
           <div style="width:100%;height:100%;border-radius:999px;background:#2563EB;display:flex;align-items:center;justify-content:center;">
             <div style="width:6px;height:6px;border-radius:999px;background:#FFFFFF;"></div>
           </div>
         </div>
-        <div style="width:2.5px;height:9px;background:#111111;border-radius:999px;margin-top:-1px;box-shadow:0 1px 3px rgba(0,0,0,0.3);"></div>
-        <div style="width:9px;height:3.5px;border-radius:999px;background:rgba(15,23,42,0.32);margin-top:-0.5px;"></div>
+        <div style="width:2.5px;height:9px;background:#0F172A;border-radius:999px;margin-top:-1px;box-shadow:0 1px 3px rgba(0,0,0,0.35);"></div>
+        <div style="width:9px;height:3.5px;border-radius:999px;background:rgba(15,23,42,0.38);margin-top:-0.5px;"></div>
       </div>
     `;
 
@@ -487,6 +501,41 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickup.lat, pickup.lng, locationEnabled, stage]);
 
+  // Pulsing radar emanating from pickup pin during driver search (driver_bids)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (stage !== 'driver_bids') {
+      radarMarkerRef.current?.remove();
+      radarMarkerRef.current = null;
+      return;
+    }
+
+    const radarIcon = L.divIcon({
+      className: 'kamoj-radar-marker',
+      iconSize: [176, 176],
+      iconAnchor: [88, 88],
+      html: `
+        <div style="position:relative;width:176px;height:176px;pointer-events:none;">
+          <div class="kamoj-radar-ring"></div>
+          <div class="kamoj-radar-ring kamoj-radar-ring-2"></div>
+          <div class="kamoj-radar-ring kamoj-radar-ring-3"></div>
+        </div>
+      `,
+    });
+
+    if (!radarMarkerRef.current) {
+      radarMarkerRef.current = L.marker([pickup.lat, pickup.lng], {
+        icon: radarIcon,
+        interactive: false,
+        zIndexOffset: 480,
+      }).addTo(map);
+    } else {
+      radarMarkerRef.current.setLatLng([pickup.lat, pickup.lng]);
+    }
+  }, [stage, pickup.lat, pickup.lng]);
+
   // Sync destination pin, high-contrast route polyline, and map viewport
   useEffect(() => {
     const map = mapRef.current;
@@ -503,11 +552,11 @@ export function MapView({
         iconAnchor: [20, 45],
         html: `
           <div style="display:flex;flex-direction:column;align-items:center;width:40px;height:48px;">
-            <div style="width:36px;height:36px;border-radius:999px;background:#E51E2B;border:3px solid #FFFFFF;display:flex;align-items:center;justify-content:center;box-shadow:0 7px 18px rgba(229,30,43,0.48);">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M5 3v18h2v-7h12l-2.5-4L19 6H7V3H5z"/></svg>
+            <div style="width:34px;height:34px;border-radius:999px;background:#E51E2B;border:3px solid #FFFFFF;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1.5px rgba(15,23,42,0.48), 0 7px 18px rgba(229,30,43,0.48);">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M5 3v18h2v-7h12l-2.5-4L19 6H7V3H5z"/></svg>
             </div>
-            <div style="width:3px;height:9px;background:#E51E2B;border-radius:2px;margin-top:-1px;"></div>
-            <div style="width:12px;height:4px;border-radius:999px;background:rgba(15,23,42,0.28);"></div>
+            <div style="width:3px;height:9px;background:#0F172A;border-radius:2px;margin-top:-1px;"></div>
+            <div style="width:12px;height:4px;border-radius:999px;background:rgba(15,23,42,0.34);"></div>
           </div>
         `,
       });
@@ -533,14 +582,27 @@ export function MapView({
 
       const isDashed = isFallbackRoute || routeCoords.length < 2;
 
-      // White casing underneath makes KamOj red route pop sharply on bright OpenStreetMap tiles
+      // Triple-layer route casing (dark outer outline + white halo + KamOj Red core) for sharp contrast on Esri roads
+      if (routeOuterHaloRef.current) {
+        routeOuterHaloRef.current.setLatLngs(linePoints);
+      } else {
+        routeOuterHaloRef.current = L.polyline(linePoints, {
+          color: '#0F172A',
+          weight: 11.5,
+          opacity: 0.34,
+          lineJoin: 'round',
+          lineCap: 'round',
+          interactive: false,
+        }).addTo(map);
+      }
+
       if (routeCasingRef.current) {
         routeCasingRef.current.setLatLngs(linePoints);
       } else {
         routeCasingRef.current = L.polyline(linePoints, {
           color: '#FFFFFF',
-          weight: 9,
-          opacity: 0.95,
+          weight: 8.5,
+          opacity: 0.98,
           lineJoin: 'round',
           lineCap: 'round',
           interactive: false,
@@ -556,7 +618,7 @@ export function MapView({
         routeLineRef.current = L.polyline(linePoints, {
           color: '#E51E2B',
           weight: 5,
-          opacity: 0.96,
+          opacity: 1,
           lineJoin: 'round',
           lineCap: 'round',
           dashArray: isDashed ? '8 8' : undefined,
@@ -572,9 +634,11 @@ export function MapView({
         const bounds = L.latLngBounds(linePoints);
         if (bounds.isValid()) {
           map.fitBounds(bounds, {
-            paddingTopLeft: isDesktop ? [450, 88] : [44, 108],
-            paddingBottomRight: isDesktop ? [80, 80] : [44, stage === 'fare_offer' ? 370 : 350],
-            maxZoom: 15,
+            paddingTopLeft: isDesktop ? [410, 72] : [36, 84],
+            paddingBottomRight: isDesktop
+              ? [64, 64]
+              : [36, stage === 'fare_offer' ? 320 : stage === 'driver_bids' ? 275 : 290],
+            maxZoom: 16,
             animate: true,
           });
         }
@@ -582,6 +646,8 @@ export function MapView({
     } else {
       destMarkerRef.current?.remove();
       destMarkerRef.current = null;
+      routeOuterHaloRef.current?.remove();
+      routeOuterHaloRef.current = null;
       routeCasingRef.current?.remove();
       routeCasingRef.current = null;
       routeLineRef.current?.remove();
@@ -597,8 +663,9 @@ export function MapView({
         Math.abs(moved.lng - pickup.lng) < 0.0005;
 
       if (!recentlyMovedThisPoint || stageChanged) {
-        const targetZoom = locationEnabled ? 15 : Math.max(map.getZoom(), 13);
-        map.setView([pickup.lat, pickup.lng], stageChanged ? (locationEnabled ? 15 : 13) : targetZoom, {
+        const defaultZoom = locationEnabled ? 16 : 15;
+        const targetZoom = Math.max(map.getZoom(), defaultZoom);
+        map.setView([pickup.lat, pickup.lng], stageChanged ? defaultZoom : targetZoom, {
           animate: true,
         });
       }
@@ -614,32 +681,39 @@ export function MapView({
     pickup.lng,
   ]);
 
-  // Prominent live tracking driver pin during active_trip
+  // Prominent live tracking driver pin during active_trip with persistent non-blinking name label
+  const activeOrderId = activeOrder?.id || '';
+  const activeOrderDriverName = activeOrder?.driverName || '';
+  const activeOrderVehicleId = activeOrder?.vehicleId || selectedVehicle;
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (stage !== 'active_trip' || !activeOrder) {
+    if (stage !== 'active_trip' || !activeOrderId) {
       activeDriverMarkerRef.current?.remove();
       activeDriverMarkerRef.current = null;
+      activeDriverKeyRef.current = '';
       return;
     }
 
-    const isCar = selectedVehicle === 'mobil';
+    const isCar = activeOrderVehicleId === 'mobil';
     const startLat = pickup.lat + 0.0042;
     const startLng = pickup.lng - 0.0036;
-    const driverLabel = (activeOrder.driverName || 'Driver KamOj').split(' ')[0];
+    const rawDriverName = (activeOrderDriverName || 'Driver KamOjek').trim();
+    const safeDriverName = escapeHtml(rawDriverName);
+    const iconKey = `${activeOrderId}|${rawDriverName}|${isCar ? 'car' : 'moto'}`;
 
     const icon = L.divIcon({
       className: 'kamoj-active-driver-pin',
-      iconSize: [96, 56],
-      iconAnchor: [48, 28],
+      iconSize: [210, 68],
+      iconAnchor: [105, 50],
       html: `
-        <div style="display:flex;flex-direction:column;align-items:center;">
-          <div style="background:#111111;color:#FFFFFF;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;border:1.5px solid #FFFFFF;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.3);margin-bottom:3px;">
-            ${driverLabel} · ±3 mnt
+        <div style="display:flex;flex-direction:column;align-items:center;width:210px;pointer-events:none;">
+          <div style="background:#111111;color:#FFFFFF;font-size:11px;font-weight:800;line-height:1.25;padding:3px 10px;border-radius:999px;border:2px solid #FFFFFF;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.45);margin-bottom:4px;">
+            ${safeDriverName}
           </div>
-          <div style="width:34px;height:34px;border-radius:999px;background:#111111;border:3px solid #E51E2B;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(15,23,42,0.45);">
+          <div style="width:36px;height:36px;border-radius:999px;background:#111111;border:3px solid #E51E2B;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(15,23,42,0.5);">
             ${
               isCar
                 ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`
@@ -653,16 +727,18 @@ export function MapView({
     if (!activeDriverMarkerRef.current) {
       activeDriverMarkerRef.current = L.marker([startLat, startLng], {
         icon,
-        zIndexOffset: 700,
+        interactive: false,
+        zIndexOffset: 980,
       }).addTo(map);
-    } else {
-      activeDriverMarkerRef.current.setLatLng([startLat, startLng]);
+      activeDriverKeyRef.current = iconKey;
+    } else if (activeDriverKeyRef.current !== iconKey) {
       activeDriverMarkerRef.current.setIcon(icon);
+      activeDriverKeyRef.current = iconKey;
     }
 
-    // Gently move driver toward pickup point while tracking
+    // Smoothly move driver toward pickup point while keeping name label visible continuously
     let step = 0;
-    const totalSteps = 20;
+    const totalSteps = 45;
     const timer = window.setInterval(() => {
       if (!activeDriverMarkerRef.current) return;
       step = Math.min(totalSteps - 2, step + 1);
@@ -670,12 +746,12 @@ export function MapView({
       const lat = startLat + (pickup.lat - startLat) * t;
       const lng = startLng + (pickup.lng - startLng) * t;
       activeDriverMarkerRef.current.setLatLng([lat, lng]);
-    }, 2500);
+    }, 450);
 
     return () => {
       window.clearInterval(timer);
     };
-  }, [stage, activeOrder, selectedVehicle, pickup.lat, pickup.lng]);
+  }, [stage, activeOrderId, activeOrderDriverName, activeOrderVehicleId, pickup.lat, pickup.lng]);
 
   const handleZoomIn = () => mapRef.current?.zoomIn();
   const handleZoomOut = () => mapRef.current?.zoomOut();
@@ -698,7 +774,7 @@ export function MapView({
         aria-label="Peta interaktif KamOjek Indonesia"
       />
 
-      {/* Non-intrusive fallback notice only if map tiles fail across all CARTO providers */}
+      {/* Non-intrusive fallback notice only if map tiles fail across all Esri providers */}
       {tileStatus === 'error' && !isDraggingPin && (
         <div className="pointer-events-auto absolute bottom-20 left-3.5 lg:left-[420px] z-[460] flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-md text-[11px] font-semibold">
           <span>Peta latar gagal dimuat</span>
@@ -713,9 +789,9 @@ export function MapView({
         </div>
       )}
 
-      {/* Very light top veil so floating pills stay crisp without darkening the map */}
+      {/* Minimal top edge gradient only behind header icons so street labels stay sharp */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white/55 via-white/15 to-transparent z-[400] transition-opacity duration-200 ease-out ${
+        className={`pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/25 to-transparent z-[400] transition-opacity duration-200 ease-out ${
           isDraggingPin ? 'opacity-0' : 'opacity-100'
         }`}
       />
@@ -746,14 +822,14 @@ export function MapView({
         </div>
       )}
 
-      {/* Floating Pickup Tooltip Card + "Geser pin jemput" hint */}
+      {/* Compact Floating Pickup Card (integrates drag hint inside to keep Esri map open) */}
       {showHomeOverlays && (
         <div
           className={`pointer-events-none absolute inset-x-0 ${
             stage === 'home'
-              ? 'top-[124px] sm:top-[122px] lg:top-[116px]'
+              ? 'top-[114px] sm:top-[116px] lg:top-[110px]'
               : 'top-20 sm:top-24 lg:top-20'
-          } flex flex-col items-center gap-1.5 z-[450] px-4 lg:pl-[420px] transition-opacity duration-200 ease-out ${
+          } flex flex-col items-center gap-1.5 z-[450] px-4 lg:pl-[396px] transition-opacity duration-200 ease-out ${
             isDraggingPin ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -762,26 +838,19 @@ export function MapView({
             onClick={onPickupCardClick}
             className={`${
               isDraggingPin ? 'pointer-events-none' : 'pointer-events-auto'
-            } flex items-center gap-3 bg-[#1A1A1A]/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl border border-white/15 shadow-[0_10px_28px_rgba(15,23,42,0.28)] hover:bg-[#262626] transition-colors max-w-[300px]`}
+            } flex items-center gap-2.5 bg-[#1A1A1A]/95 backdrop-blur-md text-white px-3.5 py-2 rounded-2xl border border-white/15 shadow-[0_10px_28px_rgba(15,23,42,0.28)] hover:bg-[#262626] transition-colors max-w-[272px]`}
           >
             <span className="w-3 h-3 rounded-full bg-[#2563EB] ring-2 ring-[#E51E2B] border border-white shrink-0" />
             <div className="text-left min-w-0">
-              <div className="text-[11px] text-white/65 leading-tight">
-                Titik penjemputan
+              <div className="text-[10.5px] text-white/70 leading-tight truncate">
+                {canMovePickupHint ? 'Titik jemput · Geser pin / ketuk peta' : 'Titik penjemputan'}
               </div>
-              <div className="text-sm font-semibold text-white truncate">
+              <div className="text-xs sm:text-sm font-bold text-white truncate mt-0.5">
                 {reverseBusy ? 'Memuat alamat...' : pickup.name}
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-white/50 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-white/55 shrink-0" />
           </button>
-
-          {canMovePickupHint && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-[0_4px_14px_rgba(15,23,42,0.16)] text-[11px] font-bold">
-              <Move className="w-3 h-3 text-[#2563EB]" />
-              <span>Geser pin jemput atau ketuk peta</span>
-            </div>
-          )}
 
           {stage === 'courier_map' && (
             <div className="inline-flex items-center gap-1.5 bg-[#111111] text-white px-2.5 py-1 rounded-lg text-xs font-bold shadow-lg tabular-nums">
@@ -807,7 +876,15 @@ export function MapView({
       {/* Zoom +/- and Recenter GPS Floating Controls */}
       {showControls && (
         <div
-          className={`absolute right-3.5 bottom-[380px] sm:bottom-[370px] lg:bottom-10 lg:right-5 z-[455] flex flex-col items-center gap-2 transition-opacity duration-200 ease-out ${
+          className={`absolute right-3.5 ${
+            stage === 'home'
+              ? 'bottom-[calc(46dvh+12px)]'
+              : stage === 'fare_offer'
+                ? 'bottom-[calc(52dvh+12px)]'
+                : stage === 'driver_bids'
+                  ? 'bottom-[292px]'
+                  : 'bottom-[310px]'
+          } lg:bottom-10 lg:right-5 z-[455] flex flex-col items-center gap-2 transition-opacity duration-200 ease-out ${
             isDraggingPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >

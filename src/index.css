@@ -74,7 +74,9 @@ html[data-theme="light"] body {
 html[data-theme="light"] .bg-\[\#111111\],
 html[data-theme="light"] .bg-\[\#121212\],
 html[data-theme="light"] .bg-\[\#141414\],
-html[data-theme="light"] .bg-\[\#161616\] {
+html[data-theme="light"] .bg-\[\#141414\]\/95,
+html[data-theme="light"] .bg-\[\#161616\],
+html[data-theme="light"] .bg-\[\#161616\]\/90 {
   background-color: #f5f6f8 !important;
 }
 
@@ -90,7 +92,8 @@ html[data-theme="light"] .bg-\[\#1E1E1E\],
 html[data-theme="light"] .bg-\[\#1E1E1E\]\/95,
 html[data-theme="light"] .bg-\[\#1F1F1F\],
 html[data-theme="light"] .bg-\[\#1F1F1F\]\/90,
-html[data-theme="light"] .bg-\[\#1F1F1F\]\/95 {
+html[data-theme="light"] .bg-\[\#1F1F1F\]\/95,
+html[data-theme="light"] .bg-\[\#212121\]\/95 {
   background-color: #ffffff !important;
 }
 
@@ -144,12 +147,14 @@ html[data-theme="light"] .bg-\[\#241618\],
 html[data-theme="light"] .bg-\[\#291517\],
 html[data-theme="light"] .bg-\[\#2A1517\],
 html[data-theme="light"] .bg-\[\#2A1719\],
+html[data-theme="light"] .bg-\[\#2B1518\],
 html[data-theme="light"] .bg-\[\#2E1417\],
 html[data-theme="light"] .bg-\[\#2F1A1C\],
 html[data-theme="light"] .bg-\[\#331E20\],
 html[data-theme="light"] .bg-\[\#3A191C\],
 html[data-theme="light"] .bg-\[\#3A2020\],
-html[data-theme="light"] .bg-\[\#4A1C1C\] {
+html[data-theme="light"] .bg-\[\#4A1C1C\],
+html[data-theme="light"] .bg-\[\#4A1C1C\]\/95 {
   background-color: #fef2f2 !important;
 }
 
@@ -183,7 +188,8 @@ html[data-theme="light"] .via-\[\#141414\],
 html[data-theme="light"] .via-\[\#141414\]\/95 {
   --tw-gradient-via: rgba(245, 246, 248, 0.96) var(--tw-gradient-via-position) !important;
 }
-html[data-theme="light"] .to-\[\#141414\] {
+html[data-theme="light"] .to-\[\#141414\],
+html[data-theme="light"] .to-\[\#141414\]\/95 {
   --tw-gradient-to: #f5f6f8 var(--tw-gradient-to-position) !important;
 }
 html[data-theme="light"] .from-\[\#261416\],
@@ -200,7 +206,7 @@ html[data-theme="light"] .border-white\/12,
 html[data-theme="light"] .border-white\/15,
 html[data-theme="light"] .border-white\/20,
 html[data-theme="light"] [class*="border-white\/["] {
-  border-color: rgba(15, 23, 42, 0.11) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
 }
 html[data-theme="light"] .border-\[\#141414\],
 html[data-theme="light"] .border-\[\#181818\] {
@@ -216,25 +222,25 @@ html[data-theme="light"] .text-white\/90 {
 html[data-theme="light"] .text-white\/85,
 html[data-theme="light"] .text-white\/80,
 html[data-theme="light"] .text-white\/75 {
-  color: #334155 !important;
+  color: #1e293b !important;
 }
 html[data-theme="light"] .text-white\/70,
 html[data-theme="light"] .text-white\/65,
 html[data-theme="light"] .text-white\/60 {
-  color: #475569 !important;
+  color: #334155 !important;
 }
 html[data-theme="light"] .text-white\/55,
 html[data-theme="light"] .text-white\/50,
 html[data-theme="light"] .text-white\/45,
 html[data-theme="light"] .text-white\/40,
 html[data-theme="light"] .text-white\/35 {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 html[data-theme="light"] .placeholder\:text-white\/35::placeholder,
 html[data-theme="light"] .placeholder\:text-white\/40::placeholder,
 html[data-theme="light"] .placeholder\:text-white\/45::placeholder,
 html[data-theme="light"] .placeholder\:text-white\/50::placeholder {
-  color: #94a3b8 !important;
+  color: #64748b !important;
 }
 
 /* Hover text inversions */
@@ -334,7 +340,7 @@ html[data-theme="light"] .bg-\[\#E51E2B\] .border-white\/40 {
   border-color: rgba(255, 255, 255, 0.45) !important;
 }
 
-/* Leaflet CARTO Light Theme (ALWAYS bright & readable in both themes!) */
+/* Leaflet Esri World Street Map Bright Theme (ALWAYS bright & readable in both themes!) */
 .leaflet-container {
   background: #e9edf0;
   font-family: var(--font-sans);
@@ -345,6 +351,11 @@ html[data-theme="light"] .bg-\[\#E51E2B\] .border-white\/40 {
 
 .leaflet-tile-pane {
   filter: none !important;
+}
+
+.leaflet-tile-pane img.leaflet-tile {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
 }
 
 .kamoj-pickup-pin {
@@ -451,11 +462,66 @@ html[data-theme="light"] .leaflet-popup-tip {
   animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes kamojRadarPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.24);
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+.kamoj-radar-marker {
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+
+.kamoj-radar-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 176px;
+  height: 176px;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(229, 30, 43, 0.82);
+  background: radial-gradient(
+    circle,
+    rgba(229, 30, 43, 0.2) 0%,
+    rgba(229, 30, 43, 0.06) 62%,
+    transparent 100%
+  );
+  animation: kamojRadarPulse 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  pointer-events: none;
+}
+
+.kamoj-radar-ring-2 {
+  animation-delay: 0.8s;
+}
+
+.kamoj-radar-ring-3 {
+  animation-delay: 1.6s;
+}
+
+.kamoj-active-driver-pin {
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-up,
   .animate-fade-in,
   .animate-slide-in-left,
   .animate-toast-in {
     animation: none;
+  }
+  .kamoj-radar-ring {
+    animation: none;
+    transform: translate(-50%, -50%) scale(0.72);
+    opacity: 0.45;
   }
 }

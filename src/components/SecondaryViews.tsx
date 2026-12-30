@@ -22,6 +22,7 @@ import {
   VolumeX,
   Vibrate,
   ChevronRight,
+  Star,
 } from 'lucide-react';
 import {
   DEFAULT_INDONESIA_TARIFFS,
@@ -85,6 +86,7 @@ interface SecondaryViewsProps {
   onToggleDriverOnline: () => void;
   onDriverAcceptOrder: (orderId: string) => void;
   onDriverCompleteOrder: (orderId: string) => void;
+  onRateRideOrder?: (order: RideOrder) => void;
   onStartIntercity: (route: { from: string; to: string; distanceKm: number; estPrice: number }) => void;
   onTriggerToast: (msg: string) => void;
 }
@@ -133,6 +135,7 @@ export function SecondaryViews({
   onToggleDriverOnline,
   onDriverAcceptOrder,
   onDriverCompleteOrder,
+  onRateRideOrder,
   onStartIntercity,
   onTriggerToast,
 }: SecondaryViewsProps) {
@@ -280,10 +283,10 @@ export function SecondaryViews({
                     return (
                       <article
                         key={dOrder.id}
-                        className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
+                        className="rounded-2xl bg-[#242424] p-4 border border-white/12 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums truncate">
+                          <span className="inline-flex items-center gap-1.5 text-white/80 tabular-nums truncate">
                             <ServiceLineIcon service="desain" size={15} strokeWidth={1.9} />
                             <span className="truncate">
                               {formatShortDate(dOrder.createdAt)} ·{' '}
@@ -304,13 +307,19 @@ export function SecondaryViews({
                         <div className="text-sm font-extrabold text-white truncate">
                           {dOrder.title}
                         </div>
-                        <div className="text-xs text-white/65 truncate">
+                        <div className="text-xs text-white/80 truncate">
                           {dOrder.id} · {dOrder.customerName}
                           {dOrder.pageCount ? ` · ${dOrder.pageCount} hal` : ''}
                           {dOrder.deadline ? ` · Deadline ${dOrder.deadline}` : ''}
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-xs">
-                          <span className="text-white/50 truncate">Simulasi lokal</span>
+                        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs">
+                          <span className="text-white/75 truncate">
+                            {dOrder.paymentStatus === 'paid_simulasi'
+                              ? 'QRIS · Lunas (Simulasi)'
+                              : dOrder.paymentMethod === 'qris'
+                                ? 'QRIS (Simulasi)'
+                                : 'Simulasi lokal'}
+                          </span>
                           <span className="text-sm font-extrabold text-white tabular-nums">
                             {dOrder.priceLabel}
                           </span>
@@ -332,10 +341,10 @@ export function SecondaryViews({
                     return (
                       <article
                         key={fo.id}
-                        className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
+                        className="rounded-2xl bg-[#242424] p-4 border border-white/12 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 text-white/80 tabular-nums">
                             <ServiceLineIcon service="food" size={15} strokeWidth={1.9} />
                             <span>
                               {formatShortDate(fo.createdAt)} · Food · {fo.regionName}
@@ -346,12 +355,14 @@ export function SecondaryViews({
                         <div className="text-sm font-extrabold text-white truncate">
                           {fo.restaurantName}
                         </div>
-                        <div className="text-xs text-white/65 truncate">
+                        <div className="text-xs text-white/80 truncate">
                           {fo.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-xs">
-                          <span className="text-white/55 tabular-nums">
-                            {formatDistance(fo.distanceKm)} · {fo.paymentMethod.toUpperCase()} · {fo.driverName}
+                        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs">
+                          <span className="text-white/80 tabular-nums">
+                            {formatDistance(fo.distanceKm)} · {fo.paymentMethod.toUpperCase()}
+                            {fo.paymentStatus === 'paid_simulasi' ? ' (Lunas Simulasi)' : ''} ·{' '}
+                            {fo.driverName}
                           </span>
                           <span className="text-sm font-extrabold text-white tabular-nums">
                             {formatRupiah(fo.total)}
@@ -362,13 +373,18 @@ export function SecondaryViews({
                   })}
                   {orders.map((order) => {
                     const st = STATUS_LABEL[order.status];
+                    const canRate =
+                      order.status === 'selesai' &&
+                      (order.vehicleId === 'motor' ||
+                        order.vehicleId === 'mobil' ||
+                        order.vehicleId === 'kurir');
                     return (
                       <article
                         key={order.id}
-                        className="rounded-2xl bg-[#242424] p-4 border border-white/[0.06] space-y-2"
+                        className="rounded-2xl bg-[#242424] p-4 border border-white/12 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1.5 text-white/55 tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 text-white/80 tabular-nums">
                             <ServiceLineIcon service={order.vehicleId} size={15} strokeWidth={1.9} />
                             <span>
                               {formatShortDate(order.createdAt)} · {order.vehicleName}
@@ -378,7 +394,7 @@ export function SecondaryViews({
                           <span className={`font-bold ${st.className}`}>{st.text}</span>
                         </div>
                         <div className="space-y-1 text-sm">
-                          <div className="flex items-center gap-2 text-white/85">
+                          <div className="flex items-center gap-2 text-white/90">
                             <span className="w-2.5 h-2.5 rounded-full border-2 border-[#E51E2B] shrink-0" />
                             <span className="truncate">{order.pickup.name}</span>
                           </div>
@@ -387,15 +403,67 @@ export function SecondaryViews({
                             <span className="truncate">{order.destination.name}</span>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-xs">
-                          <span className="text-white/55 tabular-nums">
+                        <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs">
+                          <span className="text-white/80 tabular-nums">
                             {formatDistance(order.distanceKm)} · {order.paymentMethod.toUpperCase()}
+                            {order.paymentStatus === 'paid_simulasi' ? ' (Lunas Simulasi)' : ''}
                             {order.driverName ? ` · ${order.driverName}` : ''}
                           </span>
                           <span className="text-sm font-extrabold text-white tabular-nums">
                             {formatRupiah(order.fareOffered)}
                           </span>
                         </div>
+                        {order.ratingGiven ? (
+                          <div className="rounded-xl bg-[#1C1C1C] border border-white/[0.06] p-3 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-white/70">Rating Anda</span>
+                              <div className="flex items-center gap-1 tabular-nums">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <Star
+                                    key={n}
+                                    className={`w-3.5 h-3.5 ${
+                                      n <= (order.ratingGiven || 0)
+                                        ? 'fill-[#F59E0B] text-[#F59E0B]'
+                                        : 'text-white/25'
+                                    }`}
+                                  />
+                                ))}
+                                <span className="ml-1 font-bold text-white">
+                                  {order.ratingGiven}/5
+                                </span>
+                              </div>
+                            </div>
+                            {order.ratingTags && order.ratingTags.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {order.ratingTags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="px-2 py-0.5 rounded-full bg-[#E51E2B] text-[10px] font-bold text-white"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {order.ratingComment && (
+                              <p className="text-white/75 leading-relaxed">
+                                &ldquo;{order.ratingComment}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          canRate &&
+                          onRateRideOrder && (
+                            <button
+                              type="button"
+                              onClick={() => onRateRideOrder(order)}
+                              className="w-full min-h-[40px] rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-white text-white" />
+                              <span>Beri Rating Driver</span>
+                            </button>
+                          )
+                        )}
                         {order.cancelReason && (
                           <div className="text-xs text-red-300/80">
                             Alasan batal: {order.cancelReason}
@@ -1200,7 +1268,7 @@ export function SecondaryViews({
                   {pendingOrActiveOrders.map((o) => (
                     <article
                       key={o.id}
-                      className="p-4 rounded-2xl bg-[#242424] border border-white/[0.08] space-y-3"
+                      className="p-4 rounded-2xl bg-[#242424] border border-white/15 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#FF6B74]">
@@ -1210,10 +1278,10 @@ export function SecondaryViews({
                           {formatRupiah(o.fareOffered)}
                         </span>
                       </div>
-                      <div className="text-sm text-white/85 space-y-1">
+                      <div className="text-sm text-white/90 space-y-1">
                         <div>Dari: {o.pickup.name}</div>
                         <div className="font-semibold text-white">Ke: {o.destination.name}</div>
-                        <div className="text-xs text-white/55 tabular-nums">
+                        <div className="text-xs font-medium text-white/80 tabular-nums">
                           {formatDistance(o.distanceKm)} · Bayar: {o.paymentMethod.toUpperCase()}
                         </div>
                       </div>

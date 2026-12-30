@@ -4,6 +4,8 @@ export type PaymentMethod = 'qris' | 'tunai';
 
 export type FoodPaymentMethod = 'tunai' | 'qris' | 'saldo';
 
+export type PaymentStatus = 'unpaid' | 'paid_simulasi';
+
 export type OrderStatus =
   | 'mencari'
   | 'menuju_jemput'
@@ -181,6 +183,7 @@ export interface FoodOrder {
   distanceKm: number;
   etaMin: number;
   paymentMethod: FoodPaymentMethod;
+  paymentStatus?: PaymentStatus;
   status: FoodOrderStatus;
   regionName: string;
   driverName: string;
@@ -201,6 +204,7 @@ export interface RideOrder {
   durationMin: number;
   fareOffered: number;
   paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
   status: OrderStatus;
   regionName?: string;
   driverName?: string;
@@ -210,6 +214,26 @@ export interface RideOrder {
   cancelReason?: string;
   courier?: CourierDetails;
   isIntercity?: boolean;
+  ratingGiven?: number;
+  ratingTags?: string[];
+  ratingComment?: string;
+  ratedAt?: string;
+}
+
+export interface DriverReview {
+  id: string;
+  orderId: string;
+  service: 'motor' | 'mobil' | 'kurir';
+  driverId?: string;
+  driverName: string;
+  customerName: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  tags: string[];
+  comment: string;
+  createdAt: string;
+  hidden: boolean;
+  editedByAdmin?: boolean;
+  isSample: boolean;
 }
 
 export type DesignCategory = 'Semua' | 'WPAP' | 'Poster' | 'Vektor' | 'Stiker';
@@ -362,6 +386,8 @@ export interface DesignOrder {
   videoId?: string;
   pageCount?: number;
   serviceType?: DesignServiceType | VideoServiceType | string;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
   isSample: true;
 }
 
@@ -369,6 +395,7 @@ export type AdminTab =
   | 'ringkasan'
   | 'order'
   | 'driver'
+  | 'rating'
   | 'desain'
   | 'jasa'
   | 'ebook'
@@ -416,6 +443,7 @@ export interface AdminDriver {
   vehicle: string;
   plate: string;
   rating: number;
+  ratingOverride?: number | null;
   city: string;
   phone: string;
   status: AdminDriverStatus;

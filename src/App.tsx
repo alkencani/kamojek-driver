@@ -59,12 +59,14 @@ import {
   DesignOrderStatus,
   DesignServicePackage,
   DriverOffer,
+  DriverReview,
   EbookItem,
   FoodOrder,
   FoodOrderStatus,
   FoodPaymentMethod,
   NotificationOrderType,
   PaymentMethod,
+  PaymentStatus,
   Place,
   RegionCity,
   RegionTariffTable,
@@ -105,6 +107,9 @@ import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
 import { UserLoginModal } from './components/UserLoginModal';
+import { QrisPaymentModal } from './components/QrisPaymentModal';
+import { RideRatingModal } from './components/RideRatingModal';
+import { DEFAULT_ADMIN_REVIEWS, getDriverDisplayedRating } from './data/admin';
 import { getAuthToken, isBackendConfigured, kamojekApi, setAuthToken } from './lib/api';
 import {
   AudioReadinessState,
@@ -188,6 +193,7 @@ const STORAGE_KEYS = {
   adminName: 'kamoj_v3_admin_name',
   adminSeedOrders: 'kamoj_v3_admin_seed_orders',
   adminDrivers: 'kamoj_v3_admin_drivers',
+  adminReviews: 'kamoj_v3_driver_reviews',
   adminPromos: 'kamoj_v3_admin_promos',
   designCatalog: 'kamoj_v3_design_catalog',
   designServices: 'kamoj_v3_design_services',
@@ -195,6 +201,7 @@ const STORAGE_KEYS = {
   videoCatalog: 'kamoj_v3_video_catalog',
   videoServices: 'kamoj_v3_video_services',
   foodServiceFee: 'kamoj_v3_food_service_fee',
+  fareBidStep: 'kamoj_v3_fare_bid_step',
 };
 
 function isAdminRouteLocation(): boolean {
@@ -317,6 +324,12 @@ export default function App() {
   const [isDraggingPickupPin, setIsDraggingPickupPin] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [driverOffers, setDriverOffers] = useState<DriverOffer[]>([]);
+  const [pendingRideQris, setPendingRideQris] = useState<{
+    fare: number;
+    courier?: CourierDetails;
+    refCode: string;
+  } | null>(null);
+  const [ratingTargetOrder, setRatingTargetOrder] = useState<RideOrder | null>(null);
   const [toast, setToast] = useState<{
     id: number;
     title: string;
@@ -361,6 +374,9 @@ export default function App() {
   );
   const [adminDrivers, setAdminDrivers] = useState<AdminDriver[]>(() =>
     loadStorage(STORAGE_KEYS.adminDrivers, DEFAULT_ADMIN_DRIVERS)
+  );
+  const [driverReviews, setDriverReviews] = useState<DriverReview[]>(() =>
+    loadStorage(STORAGE_KEYS.adminReviews, DEFAULT_ADMIN_REVIEWS)
   );
   const [adminPromos, setAdminPromos] = useState<AdminPromo[]>(() =>
     loadStorage(STORAGE_KEYS.adminPromos, DEFAULT_ADMIN_PROMOS)
@@ -419,6 +435,10 @@ export default function App() {
   const [foodServiceFee, setFoodServiceFee] = useState<number>(() =>
     loadStorage(STORAGE_KEYS.foodServiceFee, 2000)
   );
+  const [fareBidStep, setFareBidStep] = useState<number>(() => {
+    const saved = loadStorage<number>(STORAGE_KEYS.fareBidStep, 500);
+    return Number.isFinite(saved) && saved > 0 ? Math.round(saved) : 500;
+  });
 
   // Persist user data
   useEffect(() => saveStorage(STORAGE_KEYS.user, user), [user]);
@@ -455,6 +475,7 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.adminName, adminName), [adminName]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminSeedOrders, adminSeedOrders), [adminSeedOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminDrivers, adminDrivers), [adminDrivers]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminReviews, driverReviews), [driverReviews]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminPromos, adminPromos), [adminPromos]);
   useEffect(() => saveStorage(STORAGE_KEYS.designCatalog, designCatalog), [designCatalog]);
   useEffect(() => saveStorage(STORAGE_KEYS.designServices, designServices), [designServices]);
@@ -462,6 +483,7 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.videoCatalog, videoCatalog), [videoCatalog]);
   useEffect(() => saveStorage(STORAGE_KEYS.videoServices, videoServices), [videoServices]);
   useEffect(() => saveStorage(STORAGE_KEYS.foodServiceFee, foodServiceFee), [foodServiceFee]);
+  useEffect(() => saveStorage(STORAGE_KEYS.fareBidStep, fareBidStep), [fareBidStep]);
 
   // Listen for separate hidden Admin route (#/admin or /admin)
   useEffect(() => {
@@ -957,8 +979,53 @@ export default function App() {
     clearBidTimers();
     setDriverOffers([]);
 
-    const shuffled = [...getSimulatedDriverPool(activeRegionId)].sort(() => Math.random() - 0.5);
     const isCar = vehicleId === 'mobil';
+    const baseSimPool = getSimulatedDriverPool(activeRegionId);
+    const matchingAdminDrivers = adminDrivers.filter((d) => {
+      if (d.status === 'offline') return false;
+      const v = d.vehicle.toLowerCase();
+      return isCar
+        ? v.includes('mobil') || v.includes('avanza') || v.includes('xenia')
+        : !v.includes('mobil');
+    });
+
+    const avatarColors = ['#2563EB', '#059669', '#7C3AED', '#D97706'];
+    const mergedPool =
+      matchingAdminDrivers.length >= 2
+        ? matchingAdminDrivers.map((d, i) => ({
+            name: d.name,
+            rating: getDriverDisplayedRating(d, driverReviews),
+            trips: 240 + i * 115,
+            vehicleModel: d.vehicle.replace(/\s*\([^)]*\)\s*/g, ''),
+            plate: d.plate,
+            initials: d.name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((w) => w.charAt(0).toUpperCase())
+              .join(''),
+            color: avatarColors[i % avatarColors.length],
+            platinum: getDriverDisplayedRating(d, driverReviews) >= 4.92,
+          }))
+        : baseSimPool.map((d) => {
+            const matched = adminDrivers.find(
+              (ad) => ad.name.trim().toLowerCase() === d.name.trim().toLowerCase()
+            );
+            const resolvedRating = matched
+              ? getDriverDisplayedRating(matched, driverReviews)
+              : d.rating;
+            return {
+              name: d.name,
+              rating: resolvedRating,
+              trips: d.trips,
+              vehicleModel: isCar ? d.mobil : d.motor,
+              plate: d.plate,
+              initials: d.initials,
+              color: d.color,
+              platinum: d.platinum,
+            };
+          });
+
+    const shuffled = [...mergedPool].sort(() => Math.random() - 0.5);
 
     const makeOffer = (idx: number, priceOverride?: number, badge?: DriverOffer['badge']): DriverOffer => {
       const drv = shuffled[idx % shuffled.length];
@@ -968,7 +1035,7 @@ export default function App() {
         driverName: drv.name,
         rating: drv.rating,
         trips: drv.trips,
-        vehicleModel: isCar ? drv.mobil : drv.motor,
+        vehicleModel: drv.vehicleModel,
         plateNumber: drv.plate,
         badge: badge ?? (drv.platinum ? 'Pengemudi Platinum' : undefined),
         price: priceOverride ?? offeredPrice,
@@ -1227,19 +1294,29 @@ export default function App() {
 
   const handleAdjustFare = (delta: number) => {
     const min = activeVehicleObj.minFare;
-    const next = Math.max(min, roundToStep(currentFare + delta, 500));
+    const next = Math.max(min, Math.round(currentFare + delta));
     setCustomFare(next);
-    if (stage === 'driver_bids' && activeOrderId) {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === activeOrderId ? { ...o, fareOffered: next } : o))
-      );
-      startDriverBidSimulation(selectedVehicle, next);
-    }
   };
 
-  const handleCreateOrder = (overrideCourier?: CourierDetails) => {
+  const handleCreateOrder = (
+    overrideCourier?: CourierDetails,
+    paymentOverride?: { method: PaymentMethod; status: PaymentStatus }
+  ) => {
     if (!destination) return;
-    const fare = currentFare + (overrideCourier ? PARCEL_SIZES.find((s) => s.id === overrideCourier.parcelSize)?.extra || 0 : 0);
+    const fare =
+      currentFare +
+      (overrideCourier ? PARCEL_SIZES.find((s) => s.id === overrideCourier.parcelSize)?.extra || 0 : 0);
+    const chosenMethod = paymentOverride?.method ?? paymentMethod;
+
+    if (!paymentOverride && chosenMethod === 'qris') {
+      setPendingRideQris({
+        fare,
+        courier: overrideCourier,
+        refCode: `KMO-${Date.now().toString().slice(-6)}`,
+      });
+      return;
+    }
+
     const orderId = `KMO-${Date.now().toString().slice(-6)}`;
     const newOrder: RideOrder = {
       id: orderId,
@@ -1251,7 +1328,8 @@ export default function App() {
       distanceKm: routeDistanceKm || haversineKm(pickup, destination) * 1.25,
       durationMin: routeDurationMin || 8,
       fareOffered: fare,
-      paymentMethod,
+      paymentMethod: chosenMethod,
+      paymentStatus: paymentOverride?.status ?? 'unpaid',
       status: 'mencari',
       regionName: activeCityLabel,
       courier: overrideCourier,
@@ -1262,7 +1340,9 @@ export default function App() {
     setStage('driver_bids');
     pushAppNotification(
       'Order baru dikirim',
-      `Mencari driver ${activeVehicleObj.name} dengan tarif ${formatRupiah(fare)}.`,
+      `Mencari driver ${activeVehicleObj.name} dengan tarif ${formatRupiah(fare)}${
+        newOrder.paymentStatus === 'paid_simulasi' ? ' (QRIS Lunas Simulasi)' : ''
+      }.`,
       {
         orderId,
         orderType: 'ride',
@@ -1283,7 +1363,7 @@ export default function App() {
         .createOrder({
           serviceType: selectedVehicle,
           regionCode: activeRegionId || 'default',
-          paymentMethod,
+          paymentMethod: chosenMethod,
           pickup: {
             name: pickup.name,
             address: pickup.address,
@@ -1402,7 +1482,7 @@ export default function App() {
     setUser((prev) => ({ ...prev, tripCount: prev.tripCount + 1 }));
     pushAppNotification(
       'Perjalanan selesai',
-      'Terima kasih telah menggunakan KamOjek!',
+      'Terima kasih telah menggunakan KamOjek! Yuk beri rating driver.',
       {
         orderId: activeOrderId,
         orderType: 'ride',
@@ -1415,6 +1495,77 @@ export default function App() {
     setDestination(null);
     setCustomFare(null);
     setStage('home');
+    if (
+      completedOrder &&
+      (completedOrder.vehicleId === 'motor' ||
+        completedOrder.vehicleId === 'mobil' ||
+        completedOrder.vehicleId === 'kurir')
+    ) {
+      setRatingTargetOrder({ ...completedOrder, status: 'selesai' });
+    }
+  };
+
+  const handleSubmitRideRating = ({
+    orderId,
+    rating,
+    tags,
+    comment,
+  }: {
+    orderId: string;
+    rating: 1 | 2 | 3 | 4 | 5;
+    tags: string[];
+    comment: string;
+  }) => {
+    const targetOrder = orders.find((o) => o.id === orderId) || ratingTargetOrder;
+    const ratedAt = new Date().toISOString();
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              ratingGiven: rating,
+              ratingTags: tags,
+              ratingComment: comment,
+              ratedAt,
+            }
+          : o
+      )
+    );
+
+    if (targetOrder) {
+      const drvName = targetOrder.driverName || 'Driver KamOjek';
+      const matchedAdmin = adminDrivers.find(
+        (d) => d.name.trim().toLowerCase() === drvName.trim().toLowerCase()
+      );
+      const service: 'motor' | 'mobil' | 'kurir' =
+        targetOrder.vehicleId === 'mobil'
+          ? 'mobil'
+          : targetOrder.vehicleId === 'kurir'
+            ? 'kurir'
+            : 'motor';
+
+      const reviewEntry: DriverReview = {
+        id: `rev-${Date.now()}`,
+        orderId,
+        service,
+        driverId: matchedAdmin?.id,
+        driverName: drvName,
+        customerName: user.name.trim() || 'Pengguna KamOjek',
+        rating,
+        tags,
+        comment,
+        createdAt: ratedAt,
+        hidden: false,
+        isSample: true,
+      };
+
+      setDriverReviews((prev) => {
+        const filtered = prev.filter((r) => r.orderId !== orderId);
+        return [reviewEntry, ...filtered];
+      });
+    }
+    pushToast('Terima kasih atas rating Anda!', 'Penilaian tersimpan di riwayat & driver.');
   };
 
   const handleStartIntercity = (r: { from: string; to: string; distanceKm: number; estPrice: number }) => {
@@ -1448,10 +1599,17 @@ export default function App() {
     distanceKm: number;
     etaMin: number;
     paymentMethod: FoodPaymentMethod;
+    paymentStatus?: PaymentStatus;
     note?: string;
   }) => {
     const pool = getSimulatedDriverPool(activeRegionId);
     const drv = pool[Math.floor(Math.random() * pool.length)];
+    const matchedAdmin = adminDrivers.find(
+      (d) => d.name.trim().toLowerCase() === drv.name.trim().toLowerCase()
+    );
+    const resolvedDriverRating = matchedAdmin
+      ? getDriverDisplayedRating(matchedAdmin, driverReviews)
+      : drv.rating;
     const orderId = `KMF-${Date.now().toString().slice(-6)}`;
     const newOrder: FoodOrder = {
       id: orderId,
@@ -1472,12 +1630,13 @@ export default function App() {
       distanceKm: params.distanceKm,
       etaMin: params.etaMin,
       paymentMethod: params.paymentMethod,
+      paymentStatus: params.paymentStatus,
       status: 'diterima',
       note: params.note,
       driverName: drv.name,
       driverVehicle: drv.motor,
       driverPlate: drv.plate,
-      driverRating: drv.rating,
+      driverRating: resolvedDriverRating,
     };
     setFoodOrders((prev) => [newOrder, ...prev]);
     setActiveFoodOrderId(orderId);
@@ -1899,7 +2058,7 @@ export default function App() {
       {/* Orange Auto-Location Button (below header on home/map; hidden while dragging pin) */}
       {stage === 'home' && (
         <div
-          className={`fixed top-[70px] inset-x-4 lg:left-5 lg:right-auto z-[590] flex justify-center lg:justify-start pointer-events-none transition-opacity duration-200 ease-out ${
+          className={`fixed top-[66px] inset-x-4 lg:left-5 lg:right-auto z-[590] flex justify-center lg:justify-start pointer-events-none transition-opacity duration-200 ease-out ${
             isDraggingPickupPin ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -1915,18 +2074,18 @@ export default function App() {
             }
             className={`kamoj-keep-white ${
               isDraggingPickupPin ? 'pointer-events-none' : 'pointer-events-auto'
-            } min-h-[42px] px-4 rounded-full text-white text-xs sm:text-[13px] font-extrabold shadow-[0_8px_22px_rgba(15,23,42,0.28)] border border-white/30 flex items-center gap-2 transition-all active:scale-[0.98] disabled:opacity-80 ${
+            } min-h-[38px] px-3.5 rounded-full text-white text-xs font-extrabold shadow-[0_8px_22px_rgba(15,23,42,0.28)] border border-white/30 flex items-center gap-2 transition-all active:scale-[0.98] disabled:opacity-80 ${
               autoLocationEnabled
                 ? 'bg-[#16A34A] hover:bg-[#15803D]'
                 : 'bg-[#F97316] hover:bg-[#EA580C]'
             }`}
           >
             {autoLocationBusy ? (
-              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
             ) : autoLocationEnabled ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             ) : (
-              <LocateFixed className="w-4 h-4 shrink-0" />
+              <LocateFixed className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="truncate">
               {autoLocationBusy
@@ -1939,27 +2098,27 @@ export default function App() {
         </div>
       )}
 
-      {/* HOME BOTTOM SHEET / DESKTOP DOCK (matches screenshots 7 & 11) */}
+      {/* HOME BOTTOM SHEET / DESKTOP DOCK */}
       {stage === 'home' && (
         <section
           aria-label="Pilih kendaraan dan tujuan"
-          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] lg:bg-[#181818]/98 backdrop-blur-md rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-4 px-4 max-h-[58dvh] lg:max-h-[82dvh] flex flex-col transition-all duration-200 ease-out ${
+          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[650] bg-[#181818] lg:bg-[#181818]/98 backdrop-blur-md rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2 pb-3.5 px-3.5 sm:px-4 max-h-[46dvh] lg:max-h-[78dvh] flex flex-col transition-all duration-200 ease-out ${
             isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
           }`}
         >
           {/* Handle bar (mobile) */}
-          <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 lg:hidden" aria-hidden="true" />
+          <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-2 lg:hidden" aria-hidden="true" />
 
           {/* Ongoing Food order banner */}
           {hasOngoingFoodOrder && activeFoodOrder && (
             <button
               type="button"
               onClick={() => setStage('food')}
-              className="w-full mb-2.5 px-3.5 py-2.5 rounded-2xl bg-[#2E1417] border border-[#E51E2B]/60 flex items-center justify-between gap-2.5 text-left hover:bg-[#3A191D] transition-colors"
+              className="w-full mb-2 px-3 py-2 rounded-2xl bg-[#2E1417] border border-[#E51E2B]/60 flex items-center justify-between gap-2.5 text-left hover:bg-[#3A191D] transition-colors"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
-                  <ServiceLineIcon service="food" size={18} strokeWidth={2} accent={false} />
+                <span className="w-7 h-7 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
+                  <ServiceLineIcon service="food" size={16} strokeWidth={2} accent={false} />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-white truncate">
@@ -1979,11 +2138,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleOpenDesign('pesanan')}
-              className="w-full mb-2.5 px-3.5 py-2.5 rounded-2xl bg-[#241618] border border-white/15 flex items-center justify-between gap-2.5 text-left hover:bg-[#2F1B1E] transition-colors"
+              className="w-full mb-2 px-3 py-2 rounded-2xl bg-[#241618] border border-white/15 flex items-center justify-between gap-2.5 text-left hover:bg-[#2F1B1E] transition-colors"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
-                  <ServiceLineIcon service="desain" size={18} strokeWidth={2} accent={false} />
+                <span className="w-7 h-7 rounded-full bg-[#E51E2B] text-white flex items-center justify-center shrink-0">
+                  <ServiceLineIcon service="desain" size={16} strokeWidth={2} accent={false} />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-white truncate">
@@ -2009,8 +2168,8 @@ export default function App() {
             </button>
           )}
 
-          {/* Primary 5 Equal Services: Motor, Mobil, Kurir, Food, Desain */}
-          <div className="grid grid-cols-5 gap-2 pb-1.5">
+          {/* Primary 5 Equal Luxury Services: Motor, Mobil, Kurir, Food, Desain */}
+          <div className="grid grid-cols-5 gap-1.5 pb-1.5">
             {(['motor', 'mobil', 'kurir', 'food'] as VehicleId[]).map((vid) => {
               const v = VEHICLE_OPTIONS.find((item) => item.id === vid);
               if (!v) return null;
@@ -2021,12 +2180,12 @@ export default function App() {
                   key={v.id}
                   type="button"
                   onClick={() => handleSelectVehicle(v.id)}
-                  className={`relative h-[74px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-colors ${
+                  className={`relative h-[76px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-all duration-150 active:scale-[0.97] ${
                     active
-                      ? 'bg-[#2E1417] text-white border-[1.5px] border-[#E51E2B]'
+                      ? 'bg-[#2B1518] text-white border-[1.5px] border-[#E51E2B] shadow-[0_6px_16px_rgba(229,30,43,0.18)]'
                       : vid === 'food' && hasOngoingFoodOrder
                         ? 'bg-[#2A1517] text-white border border-[#E51E2B]/65'
-                        : 'bg-white/[0.04] text-white hover:bg-white/[0.08] border border-white/[0.08]'
+                        : 'bg-[#222222] text-white hover:bg-[#2C2C2C] border border-white/10'
                   }`}
                 >
                   {showFoodBadge && (
@@ -2034,10 +2193,10 @@ export default function App() {
                       {hasOngoingFoodOrder ? '•' : foodCartCount}
                     </span>
                   )}
-                  <span className="w-7 h-7 flex items-center justify-center">
-                    <ServiceLineIcon service={v.id} size={26} strokeWidth={1.9} />
+                  <span className="w-8 h-8 flex items-center justify-center shrink-0">
+                    <ServiceLineIcon service={v.id} size={30} />
                   </span>
-                  <span className="text-[11px] font-bold leading-none whitespace-nowrap">
+                  <span className="text-[11.5px] font-extrabold tracking-tight leading-none whitespace-nowrap">
                     {v.shortName}
                   </span>
                 </button>
@@ -2047,10 +2206,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleOpenDesign('jual')}
-              className={`relative h-[74px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-colors ${
+              className={`relative h-[76px] flex flex-col items-center justify-center gap-1.5 px-1 py-2 rounded-2xl transition-all duration-150 active:scale-[0.97] ${
                 latestActiveDesignOrder
                   ? 'bg-[#2A1517] text-white border border-[#E51E2B]/65'
-                  : 'bg-white/[0.04] text-white hover:bg-white/[0.08] border border-white/[0.08]'
+                  : 'bg-[#222222] text-white hover:bg-[#2C2C2C] border border-white/10'
               }`}
             >
               {activeDesignOrders.length > 0 && (
@@ -2058,10 +2217,12 @@ export default function App() {
                   {activeDesignOrders.length}
                 </span>
               )}
-              <span className="w-7 h-7 flex items-center justify-center">
-                <ServiceLineIcon service="desain" size={26} strokeWidth={1.9} />
+              <span className="w-8 h-8 flex items-center justify-center shrink-0">
+                <ServiceLineIcon service="desain" size={30} />
               </span>
-              <span className="text-[11px] font-bold leading-none whitespace-nowrap">Desain</span>
+              <span className="text-[11.5px] font-extrabold tracking-tight leading-none whitespace-nowrap">
+                Desain
+              </span>
             </button>
           </div>
 
@@ -2072,18 +2233,18 @@ export default function App() {
               setRouteFocusField('destination');
               setStage('route_search');
             }}
-            className="w-full min-h-[54px] mt-2 px-4 rounded-2xl bg-[#272727] hover:bg-[#313131] flex items-center gap-3 text-left transition-colors"
+            className="w-full min-h-[48px] mt-1.5 px-3.5 rounded-2xl bg-[#272727] hover:bg-[#313131] flex items-center gap-3 text-left transition-colors"
           >
-            <Search className="w-5 h-5 text-white/85 shrink-0" />
-            <span className="text-[17px] font-semibold text-white/90 truncate">
+            <Search className="w-4 h-4 text-white/85 shrink-0" />
+            <span className="text-[15px] font-semibold text-white/90 truncate">
               Mau pergi kemana hari ini?
             </span>
           </button>
 
           {/* Suggested destinations (local to active city, or nationwide prompt) */}
-          <div className="mt-2 overflow-y-auto divide-y divide-white/[0.06] flex-1">
+          <div className="mt-1.5 overflow-y-auto divide-y divide-white/[0.06] flex-1">
             {quickSuggestions.length === 0 ? (
-              <div className="py-4 px-2 text-xs text-white/55 text-center leading-relaxed">
+              <div className="py-3 px-2 text-xs text-white/55 text-center leading-relaxed">
                 Ketik alamat, jalan, mall, stasiun, atau bandara di mana saja di Indonesia lewat kolom pencarian di atas.
               </div>
             ) : (
@@ -2094,10 +2255,10 @@ export default function App() {
                     key={place.id}
                     type="button"
                     onClick={() => handleSelectDestination(place)}
-                    className="w-full flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] rounded-xl transition-colors text-left"
+                    className="w-full flex items-center gap-3 py-2.5 px-1 hover:bg-white/[0.04] rounded-xl transition-colors text-left"
                   >
-                    <MapPin className="w-5 h-5 text-white/55 shrink-0" />
-                    <span className="flex-1 text-[15px] font-semibold text-white truncate">
+                    <MapPin className="w-4 h-4 text-white/55 shrink-0" />
+                    <span className="flex-1 text-sm font-semibold text-white truncate">
                       {place.name}
                     </span>
                     {(user.locationEnabled || citySelected) && (
@@ -2117,7 +2278,7 @@ export default function App() {
       {stage === 'courier_map' && (
         <section
           aria-label="Pengantaran oleh kurir"
-          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[650] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-5 px-4 space-y-3.5 transition-all duration-200 ease-out ${
+          className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[650] bg-[#181818] rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.55)] pt-2.5 pb-4 px-4 space-y-3 transition-all duration-200 ease-out ${
             isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
           }`}
         >
@@ -2174,7 +2335,7 @@ export default function App() {
         <>
           {/* Top Route Summary Pill */}
           <div
-            className={`fixed top-4 inset-x-4 lg:left-5 lg:right-auto lg:w-[410px] z-[660] flex items-start gap-2.5 transition-opacity duration-200 ease-out ${
+            className={`fixed top-4 inset-x-4 lg:left-5 lg:right-auto lg:w-[376px] z-[660] flex items-start gap-2.5 transition-opacity duration-200 ease-out ${
               isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
           >
@@ -2219,18 +2380,18 @@ export default function App() {
           {/* Bottom Fare Bidding Panel */}
           <section
             aria-label="Pilih kendaraan dan tawar tarif"
-            className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[660] bg-[#181818] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2.5 pb-4 px-4 flex flex-col max-h-[60dvh] lg:max-h-[76dvh] transition-all duration-200 ease-out ${
+            className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[660] bg-[#181818] rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2 pb-3.5 px-3.5 sm:px-4 flex flex-col max-h-[52dvh] lg:max-h-[74dvh] transition-all duration-200 ease-out ${
               isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
             }`}
           >
-            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 lg:hidden" aria-hidden="true" />
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-2.5 lg:hidden" aria-hidden="true" />
 
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
               {/* Selected Vehicle Card + Fare Stepper */}
-              <div className="rounded-3xl bg-[#242424] border border-white/[0.08] p-4 space-y-3.5">
+              <div className="rounded-3xl bg-[#242424] border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
                 <div className="flex items-start gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-[#181818] border border-white/[0.08] flex items-center justify-center shrink-0">
-                    <VehicleIcon id={activeVehicleObj.id} size={30} />
+                    <VehicleIcon id={activeVehicleObj.id} size={32} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -2256,9 +2417,9 @@ export default function App() {
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <button
                     type="button"
-                    aria-label="Kurangi tarif Rp500"
-                    onClick={() => handleAdjustFare(-500)}
-                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
+                    aria-label={`Kurangi tarif ${formatRupiah(fareBidStep)}`}
+                    onClick={() => handleAdjustFare(-fareBidStep)}
+                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
                   >
                     <Minus className="w-5 h-5" />
                   </button>
@@ -2267,20 +2428,23 @@ export default function App() {
                     <div className="text-[28px] font-extrabold text-white tracking-tight tabular-nums leading-none">
                       {formatRupiah(currentFare)}
                     </div>
-                    <div className="text-xs text-white/55 mt-1.5">
+                    <div className="text-xs font-medium text-white/75 mt-1.5">
                       {customFare === null || customFare === recommendedFare
                         ? 'Tarif yang direkomendasikan'
                         : customFare < recommendedFare
                           ? 'Penawaran lebih hemat'
                           : 'Peluang lebih cepat diterima'}
                     </div>
+                    <div className="text-[11px] font-semibold text-white/65 mt-0.5 tabular-nums">
+                      Langkah tawar: ±{formatRupiah(fareBidStep)}
+                    </div>
                   </div>
 
                   <button
                     type="button"
-                    aria-label="Tambah tarif Rp500"
-                    onClick={() => handleAdjustFare(500)}
-                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
+                    aria-label={`Tambah tarif ${formatRupiah(fareBidStep)}`}
+                    onClick={() => handleAdjustFare(fareBidStep)}
+                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
                   >
                     <Plus className="w-5 h-5" />
                   </button>
@@ -2341,7 +2505,7 @@ export default function App() {
                   )}
                   <span className="text-sm font-semibold text-white truncate">
                     {paymentMethod === 'qris'
-                      ? 'Pembayaran instan dengan QRIS'
+                      ? 'Simulasi Bayar QRIS'
                       : 'Pembayaran tunai langsung ke driver'}
                   </span>
                 </div>
@@ -2384,9 +2548,9 @@ export default function App() {
       {stage === 'active_trip' && activeOrder && (
         <section
           aria-label="Perjalanan aktif"
-          className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[410px] z-[700] bg-[#1A1A1A] rounded-t-[28px] lg:rounded-[28px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] p-5 space-y-4 animate-slide-up"
+          className="fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[700] bg-[#1A1A1A] rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/15 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] p-4 sm:p-5 space-y-3.5 animate-slide-up"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF6B74]">
                 <ShieldCheck className="w-4 h-4" />
@@ -2400,22 +2564,28 @@ export default function App() {
               <div className="text-lg font-extrabold text-white tabular-nums">
                 {formatRupiah(activeOrder.fareOffered)}
               </div>
-              <div className="text-xs text-white/55">{activeOrder.paymentMethod.toUpperCase()}</div>
+              <div className="text-xs font-medium text-white/80">
+                {activeOrder.paymentMethod.toUpperCase()}
+                {activeOrder.paymentStatus === 'paid_simulasi' ? ' · Lunas (Simulasi)' : ''}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#242424]">
-            <div className="w-12 h-12 rounded-full bg-[#E51E2B] flex items-center justify-center font-extrabold text-white shrink-0">
+          <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#242424] border border-white/12">
+            <div className="w-12 h-12 rounded-full bg-[#E51E2B] flex items-center justify-center font-extrabold text-white shrink-0 kamoj-keep-white">
               {(activeOrder.driverName || 'D').charAt(0)}
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
                 <span className="truncate">{activeOrder.driverName || 'Driver KamOjek'}</span>
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <span className="tabular-nums">{(activeOrder.driverRating || 4.9).toFixed(2)}</span>
+                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
+                <span className="tabular-nums font-bold text-white">
+                  {(activeOrder.driverRating || 4.9).toFixed(2)}
+                </span>
               </div>
-              <div className="text-xs text-white/70 truncate mt-0.5">
-                {activeOrder.driverVehicle} · {activeOrder.driverPlate}
+              <div className="text-xs font-medium text-white/85 truncate mt-0.5 tabular-nums">
+                {activeOrder.driverVehicle || activeOrder.vehicleName} ·{' '}
+                {activeOrder.driverPlate || '-'} · {formatDistance(activeOrder.distanceKm)}
               </div>
             </div>
           </div>
@@ -2426,14 +2596,14 @@ export default function App() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="WhatsApp KamOjek"
-              className="min-h-[48px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[48px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] border border-white/15 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
             >
               <WhatsAppBrandIcon size={20} />
               <span>Chat Driver</span>
             </a>
             <a
               href="tel:081234567890"
-              className="min-h-[48px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="min-h-[48px] rounded-2xl bg-[#2A2A2A] hover:bg-[#353535] border border-white/15 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
             >
               <PhoneCall className="w-4 h-4 text-[#E51E2B]" />
               <span>Telepon</span>
@@ -2444,14 +2614,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleCancelRequest('Dibatalkan penumpang')}
-              className="min-h-[50px] rounded-2xl bg-[#3A2020] hover:bg-[#4A2828] text-[#FCA5A5] font-bold text-sm transition-colors"
+              className="min-h-[50px] rounded-2xl bg-[#3A2020] hover:bg-[#4A2828] border border-[#E51E2B]/30 text-[#FCA5A5] font-bold text-sm transition-colors"
             >
               Batalkan
             </button>
             <button
               type="button"
               onClick={handleCompleteTrip}
-              className="min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 transition-colors kamoj-keep-white"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Selesai</span>
@@ -2703,6 +2873,8 @@ export default function App() {
           }}
           drivers={adminDrivers}
           onDriversChange={setAdminDrivers}
+          reviews={driverReviews}
+          onReviewsChange={setDriverReviews}
           designCatalog={designCatalog}
           onDesignCatalogChange={setDesignCatalog}
           designServices={designServices}
@@ -2719,9 +2891,11 @@ export default function App() {
               : DEFAULT_INDONESIA_TARIFFS
           }
           foodServiceFee={foodServiceFee}
-          onSaveDefaultTariffs={(table, fee) => {
+          fareBidStep={fareBidStep}
+          onSaveDefaultTariffs={(table, fee, step) => {
             setTariffOverrides((prev) => ({ ...prev, default: table }));
             setFoodServiceFee(fee);
+            setFareBidStep(step);
           }}
           onResetDefaultTariffs={() => {
             setTariffOverrides((prev) => {
@@ -2730,6 +2904,7 @@ export default function App() {
               return next;
             });
             setFoodServiceFee(2000);
+            setFareBidStep(500);
           }}
           promos={adminPromos}
           onPromosChange={setAdminPromos}
@@ -2766,11 +2941,16 @@ export default function App() {
         <DriverBidsSheet
           offers={driverOffers}
           fareOffered={currentFare}
+          distanceKm={routeDistanceKm || undefined}
           activeCityLabel={activeCityLabel}
+          pickup={activeOrder?.pickup || pickup}
+          destination={activeOrder?.destination || destination}
+          vehicleName={activeOrder?.vehicleName || activeVehicleObj.name}
+          paymentMethod={activeOrder?.paymentMethod ?? paymentMethod}
+          paymentStatus={activeOrder?.paymentStatus}
           onAcceptOffer={handleAcceptOffer}
           onDeclineOffer={handleDeclineOffer}
           onCancelRequest={handleCancelRequest}
-          onAdjustFare={handleAdjustFare}
         />
       )}
 
@@ -2803,8 +2983,8 @@ export default function App() {
             >
               <QrisBadge />
               <div className="flex-1">
-                <div className="text-sm font-bold text-white">QRIS Instan</div>
-                <div className="text-xs text-white/60">Bayar lewat e-wallet atau mobile banking</div>
+                <div className="text-sm font-bold text-white">Simulasi Bayar QRIS</div>
+                <div className="text-xs text-white/60">Simulasi QRIS — bukan pembayaran nyata</div>
               </div>
             </button>
             <button
@@ -3034,10 +3214,58 @@ export default function App() {
               }
             );
           }}
+          onRateRideOrder={(order) => {
+            setSecondaryPage(null);
+            setRatingTargetOrder(order);
+          }}
           onStartIntercity={handleStartIntercity}
           onTriggerToast={(msg) => pushToast(msg)}
         />
       )}
+
+      {/* SIMULASI BAYAR QRIS (MOTOR / MOBIL / KURIR) */}
+      <QrisPaymentModal
+        open={Boolean(pendingRideQris)}
+        title={
+          selectedVehicle === 'kurir'
+            ? 'KamOjek Kurir'
+            : selectedVehicle === 'mobil'
+              ? 'KamOjek Mobil'
+              : 'KamOjek Motor'
+        }
+        subtitle={
+          destination
+            ? `${pickup.name} → ${destination.name}`
+            : `Layanan ${activeVehicleObj.name}`
+        }
+        amount={pendingRideQris?.fare || currentFare}
+        referenceCode={pendingRideQris?.refCode || 'KMO-SIM'}
+        allowSwitchToCash
+        cashButtonLabel="Ganti ke Tunai"
+        onConfirmPaid={() => {
+          const pending = pendingRideQris;
+          setPendingRideQris(null);
+          if (pending) {
+            handleCreateOrder(pending.courier, { method: 'qris', status: 'paid_simulasi' });
+          }
+        }}
+        onSwitchToCash={() => {
+          const pending = pendingRideQris;
+          setPendingRideQris(null);
+          setPaymentMethod('tunai');
+          if (pending) {
+            handleCreateOrder(pending.courier, { method: 'tunai', status: 'unpaid' });
+          }
+        }}
+        onCancel={() => setPendingRideQris(null)}
+      />
+
+      {/* RATING & ULASAN SETELAH SELESAI (MOTOR / MOBIL / KURIR) */}
+      <RideRatingModal
+        order={ratingTargetOrder}
+        onSubmit={handleSubmitRideRating}
+        onClose={() => setRatingTargetOrder(null)}
+      />
 
       {/* MANUAL CITY / REGION PICKER MODAL */}
       {cityPickerOpen && stage !== 'admin' && (

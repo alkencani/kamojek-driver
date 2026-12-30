@@ -23,11 +23,16 @@ import {
   CheckCircle2,
   Sun,
   Moon,
+  Star,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { AppTheme } from '../hooks/useTheme';
 import {
   ADMIN_ORDER_STATUS_META,
   ADMIN_SERVICE_LABELS,
+  getDriverDisplayedRating,
+  getDriverReviewStats,
 } from '../data/admin';
 import { DEFAULT_INDONESIA_TARIFFS, VEHICLE_OPTIONS } from '../data/indonesia';
 import {
@@ -41,6 +46,7 @@ import {
   DesignItem,
   DesignOrder,
   DesignServicePackage,
+  DriverReview,
   EbookItem,
   FoodOrder,
   RegionTariffTable,
@@ -58,6 +64,7 @@ import {
   DriverFormModal,
   EbookFormModal,
   PromoFormModal,
+  ReviewFormModal,
   ServiceFormModal,
   VideoItemFormModal,
   VideoServiceFormModal,
@@ -89,6 +96,9 @@ interface AdminDashboardProps {
   drivers: AdminDriver[];
   onDriversChange: (next: AdminDriver[]) => void;
 
+  reviews: DriverReview[];
+  onReviewsChange: (next: DriverReview[]) => void;
+
   designCatalog: DesignItem[];
   onDesignCatalogChange: (next: DesignItem[]) => void;
 
@@ -106,7 +116,12 @@ interface AdminDashboardProps {
 
   defaultTariffs: RegionTariffTable;
   foodServiceFee: number;
-  onSaveDefaultTariffs: (table: RegionTariffTable, foodServiceFee: number) => void;
+  fareBidStep: number;
+  onSaveDefaultTariffs: (
+    table: RegionTariffTable,
+    foodServiceFee: number,
+    fareBidStep: number
+  ) => void;
   onResetDefaultTariffs: () => void;
 
   promos: AdminPromo[];
@@ -133,6 +148,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: <LayoutDashboard className="w-4 h-4" /> },
   { id: 'order', label: 'Order', icon: <ClipboardList className="w-4 h-4" /> },
   { id: 'driver', label: 'Driver', icon: <Users className="w-4 h-4" /> },
+  { id: 'rating', label: 'Rating & Ulasan', icon: <Star className="w-4 h-4" /> },
   { id: 'desain', label: 'Produk Desain', icon: <ServiceLineIcon service="desain" size={16} strokeWidth={1.9} accent={false} /> },
   { id: 'jasa', label: 'Jasa Desain', icon: <Briefcase className="w-4 h-4" /> },
   { id: 'ebook', label: 'Ebook', icon: <BookOpen className="w-4 h-4" /> },
@@ -179,6 +195,8 @@ export function AdminDashboard({
   onUpdateSeedOrderStatus,
   drivers,
   onDriversChange,
+  reviews,
+  onReviewsChange,
   designCatalog,
   onDesignCatalogChange,
   designServices,
@@ -191,6 +209,7 @@ export function AdminDashboard({
   onVideoServicesChange,
   defaultTariffs,
   foodServiceFee,
+  fareBidStep,
   onSaveDefaultTariffs,
   onResetDefaultTariffs,
   promos,
@@ -222,6 +241,13 @@ export function AdminDashboard({
   const [editingDriver, setEditingDriver] = useState<AdminDriver | null>(null);
   const [driverModalOpen, setDriverModalOpen] = useState(false);
 
+  // Rating & review moderation state
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [reviewServiceFilter, setReviewServiceFilter] = useState<'semua' | 'motor' | 'mobil' | 'kurir'>('semua');
+  const [reviewVisFilter, setReviewVisFilter] = useState<'semua' | 'visible' | 'hidden'>('semua');
+  const [editingReview, setEditingReview] = useState<DriverReview | null>(null);
+  const [overrideDrafts, setOverrideDrafts] = useState<Record<string, string>>({});
+
   // Catalog modals
   const [editingDesign, setEditingDesign] = useState<DesignItem | null>(null);
   const [designModalOpen, setDesignModalOpen] = useState(false);
@@ -239,6 +265,8 @@ export function AdminDashboard({
   // Tariff editor state
   const [draftTariffs, setDraftTariffs] = useState<RegionTariffTable>(defaultTariffs);
   const [draftFoodFee, setDraftFoodFee] = useState(String(foodServiceFee));
+  const [draftFareStep, setDraftFareStep] = useState(String(fareBidStep));
+  const [fareStepError, setFareStepError] = useState<string | null>(null);
 
   // Reusable confirm delete dialog
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -356,6 +384,39 @@ export function AdminDashboard({
       );
     });
   }, [drivers, driverSearch, driverCityFilter, driverStatusFilter]);
+
+  const filteredReviews = useMemo(() => {
+    const q = reviewSearch.trim().toLowerCase();
+    return [...reviews]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .filter((r) => {
+        if (reviewServiceFilter !== 'semua' && r.service !== reviewServiceFilter) return false;
+        if (reviewVisFilter === 'visible' && r.hidden) return false;
+        if (reviewVisFilter === 'hidden' && !r.hidden) return false;
+        if (!q) return true;
+        return (
+          r.driverName.toLowerCase().includes(q) ||
+          r.customerName.toLowerCase().includes(q) ||
+          r.orderId.toLowerCase().includes(q) ||
+          r.comment.toLowerCase().includes(q) ||
+          r.tags.some((t) => t.toLowerCase().includes(q))
+        );
+      });
+  }, [reviews, reviewSearch, reviewServiceFilter, reviewVisFilter]);
+
+  const ratingMetrics = useMemo(() => {
+    const visibleCount = reviews.filter((r) => !r.hidden).length;
+    const hiddenCount = reviews.filter((r) => r.hidden).length;
+    const overrideCount = drivers.filter(
+      (d) => typeof d.ratingOverride === 'number' && !Number.isNaN(d.ratingOverride)
+    ).length;
+    return {
+      total: reviews.length,
+      visibleCount,
+      hiddenCount,
+      overrideCount,
+    };
+  }, [reviews, drivers]);
 
   // Dashboard metrics (simulation)
   const metrics = useMemo(() => {
@@ -1070,7 +1131,14 @@ export function AdminDashboard({
                               <div className="text-white/45 font-mono">{d.plate}</div>
                             </td>
                             <td className="py-3 px-4 text-white/80 whitespace-nowrap">{d.city}</td>
-                            <td className="py-3 px-4 text-right font-bold tabular-nums text-white">{d.rating.toFixed(2)}</td>
+                            <td className="py-3 px-4 text-right font-bold tabular-nums text-white">
+                              <div>{getDriverDisplayedRating(d, reviews).toFixed(2)}</div>
+                              {typeof d.ratingOverride === 'number' && (
+                                <div className="text-[10px] font-semibold text-[#F59E0B]">
+                                  Override
+                                </div>
+                              )}
+                            </td>
                             <td className="py-3 px-4 whitespace-nowrap">
                               <select
                                 value={d.status}
@@ -1135,6 +1203,367 @@ export function AdminDashboard({
                     </table>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* 3B. RATING & ULASAN DRIVER */}
+            {tab === 'rating' && (
+              <div className="space-y-5">
+                <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 flex items-start gap-3">
+                  <Info className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5" />
+                  <p className="text-xs text-white/75 leading-relaxed">
+                    <strong className="text-white">Data contoh &amp; simulasi lokal</strong> — atur rating tampil driver di belakang layar (override) dan moderasi ulasan pelanggan untuk layanan ojol Motor, Mobil, dan Kurir. Perubahan rating langsung tercermin di penawaran driver dan lacak order.
+                  </p>
+                </div>
+
+                {/* Summary cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4">
+                    <div className="text-[11px] font-semibold text-white/55">Total Ulasan (Simulasi)</div>
+                    <div className="text-xl font-extrabold text-white mt-1 tabular-nums">
+                      {ratingMetrics.total}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4">
+                    <div className="text-[11px] font-semibold text-white/55">Ditampilkan / Disembunyikan</div>
+                    <div className="text-xl font-extrabold text-white mt-1 tabular-nums">
+                      {ratingMetrics.visibleCount}{' '}
+                      <span className="text-sm font-bold text-white/50">
+                        / {ratingMetrics.hiddenCount} disembunyikan
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4">
+                    <div className="text-[11px] font-semibold text-white/55">Override Rating Driver</div>
+                    <div className="text-xl font-extrabold text-[#F59E0B] mt-1 tabular-nums">
+                      {ratingMetrics.overrideCount} driver
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section A: Driver Rating Override */}
+                <section className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 space-y-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">
+                      Pengaturan Rating Tampil Driver (Override)
+                    </h3>
+                    <p className="text-[11px] text-white/55 mt-0.5">
+                      Set rating manual antara 1.00 sampai 5.00 untuk ditampilkan ke pelanggan, atau reset ke perhitungan otomatis dari ulasan.
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-white/[0.06]">
+                    {drivers.map((d) => {
+                      const stats = getDriverReviewStats(d.name, reviews);
+                      const displayed = getDriverDisplayedRating(d, reviews);
+                      const hasOverride =
+                        typeof d.ratingOverride === 'number' && !Number.isNaN(d.ratingOverride);
+                      const draftVal =
+                        overrideDrafts[d.id] ??
+                        (hasOverride ? Number(d.ratingOverride).toFixed(2) : displayed.toFixed(2));
+
+                      return (
+                        <div
+                          key={d.id}
+                          className="py-3 first:pt-1 last:pb-1 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-white">{d.name}</span>
+                              <span className="text-[11px] text-white/50">
+                                {d.city} · {d.plate}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  hasOverride
+                                    ? 'bg-[#F59E0B]/15 text-[#F59E0B]'
+                                    : 'bg-white/[0.06] text-white/70'
+                                }`}
+                              >
+                                {hasOverride ? 'Override Admin' : 'Otomatis'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/60">
+                              <span className="inline-flex items-center gap-1 font-bold text-white tabular-nums">
+                                <Star className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
+                                Tampil: {displayed.toFixed(2)}
+                              </span>
+                              <span className="tabular-nums">
+                                Basis contoh: {d.rating.toFixed(2)}
+                              </span>
+                              <span className="tabular-nums">
+                                {stats.count > 0 && stats.average !== null
+                                  ? `Rata-rata ulasan tampil: ${stats.average.toFixed(2)} (${stats.count} ulasan)`
+                                  : 'Belum ada ulasan tampil'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <label className="flex items-center gap-1.5 text-[11px] text-white/60">
+                              <span>Rating:</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="5"
+                                step="0.05"
+                                value={draftVal}
+                                onChange={(e) =>
+                                  setOverrideDrafts((prev) => ({
+                                    ...prev,
+                                    [d.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-20 min-h-[36px] px-2.5 rounded-lg bg-[#242424] border border-white/10 text-xs font-bold text-white text-right tabular-nums focus:outline-none focus:border-[#E51E2B]"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parsed = parseFloat(draftVal.replace(',', '.'));
+                                if (Number.isNaN(parsed)) {
+                                  flashNotice('Masukkan angka rating valid antara 1.00 dan 5.00.');
+                                  return;
+                                }
+                                const clamped = Math.round(Math.min(5, Math.max(1, parsed)) * 100) / 100;
+                                onDriversChange(
+                                  drivers.map((item) =>
+                                    item.id === d.id ? { ...item, ratingOverride: clamped } : item
+                                  )
+                                );
+                                setOverrideDrafts((prev) => ({
+                                  ...prev,
+                                  [d.id]: clamped.toFixed(2),
+                                }));
+                                flashNotice(
+                                  `Rating tampil ${d.name} diatur ke ${clamped.toFixed(2)} (simulasi).`
+                                );
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white"
+                            >
+                              Simpan Override
+                            </button>
+                            {hasOverride && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDriversChange(
+                                    drivers.map((item) =>
+                                      item.id === d.id ? { ...item, ratingOverride: null } : item
+                                    )
+                                  );
+                                  setOverrideDrafts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[d.id];
+                                    return next;
+                                  });
+                                  flashNotice(
+                                    `Rating ${d.name} dikembalikan ke perhitungan otomatis.`
+                                  );
+                                }}
+                                className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white/85 flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Reset</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Section B: Customer Reviews List */}
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        value={reviewSearch}
+                        onChange={(e) => setReviewSearch(e.target.value)}
+                        placeholder="Cari driver, pelanggan, order ID, atau komentar..."
+                        className="w-full min-h-[42px] pl-10 pr-3 rounded-xl bg-[#1A1A1A] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-[#E51E2B]"
+                      />
+                    </div>
+                    <select
+                      value={reviewServiceFilter}
+                      onChange={(e) =>
+                        setReviewServiceFilter(e.target.value as 'semua' | 'motor' | 'mobil' | 'kurir')
+                      }
+                      className="min-h-[42px] px-3 rounded-xl bg-[#1A1A1A] border border-white/[0.08] text-xs text-white"
+                    >
+                      <option value="semua" className="bg-[#1A1A1A]">Semua layanan</option>
+                      <option value="motor" className="bg-[#1A1A1A]">KamOjek Motor</option>
+                      <option value="mobil" className="bg-[#1A1A1A]">KamOjek Mobil</option>
+                      <option value="kurir" className="bg-[#1A1A1A]">KamOjek Kurir</option>
+                    </select>
+                    <select
+                      value={reviewVisFilter}
+                      onChange={(e) =>
+                        setReviewVisFilter(e.target.value as 'semua' | 'visible' | 'hidden')
+                      }
+                      className="min-h-[42px] px-3 rounded-xl bg-[#1A1A1A] border border-white/[0.08] text-xs text-white"
+                    >
+                      <option value="semua" className="bg-[#1A1A1A]">Semua status tampil</option>
+                      <option value="visible" className="bg-[#1A1A1A]">Ditampilkan</option>
+                      <option value="hidden" className="bg-[#1A1A1A]">Disembunyikan</option>
+                    </select>
+                  </div>
+
+                  {filteredReviews.length === 0 ? (
+                    <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-8 text-center text-xs text-white/50">
+                      Belum ada rating atau ulasan sesuai filter ini.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {filteredReviews.map((rev) => (
+                        <article
+                          key={rev.id}
+                          className={`rounded-2xl bg-[#1A1A1A] border p-4 space-y-2.5 ${
+                            rev.hidden
+                              ? 'border-white/[0.04] opacity-75'
+                              : 'border-white/[0.07]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                <span className="font-mono text-white/50">{rev.orderId}</span>
+                                <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-white/80 font-semibold">
+                                  {rev.service === 'motor'
+                                    ? 'Motor'
+                                    : rev.service === 'mobil'
+                                      ? 'Mobil'
+                                      : 'Kurir'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-white/60 font-medium">
+                                  {rev.isSample ? 'Data contoh / Simulasi' : 'Simulasi lokal'}
+                                </span>
+                                {rev.hidden && (
+                                  <span className="px-2 py-0.5 rounded-md bg-[#331E20] text-[#FCA5A5] font-bold">
+                                    Disembunyikan Admin
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-sm font-extrabold text-white">
+                                Driver: {rev.driverName}{' '}
+                                <span className="text-xs font-normal text-white/55">
+                                  · oleh {rev.customerName}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`w-4 h-4 ${
+                                    star <= rev.rating
+                                      ? 'text-[#F59E0B] fill-[#F59E0B]'
+                                      : 'text-white/20'
+                                  }`}
+                                />
+                              ))}
+                              <span className="ml-1 text-xs font-extrabold text-white tabular-nums">
+                                {rev.rating.toFixed(1)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {rev.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {rev.tags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-2.5 py-0.5 rounded-lg bg-[#242424] border border-white/[0.07] text-[11px] font-semibold text-white/80"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {rev.comment ? (
+                            <p className="text-xs text-white/85 leading-relaxed">
+                              &ldquo;{rev.comment}&rdquo;
+                            </p>
+                          ) : (
+                            <p className="text-[11px] italic text-white/45">
+                              Tanpa komentar tertulis.
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                            <span className="text-[11px] text-white/45">
+                              {formatShortDate(rev.createdAt)}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingReview(rev)}
+                                className="min-h-[34px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1.5"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onReviewsChange(
+                                    reviews.map((item) =>
+                                      item.id === rev.id
+                                        ? { ...item, hidden: !item.hidden }
+                                        : item
+                                    )
+                                  );
+                                  flashNotice(
+                                    rev.hidden
+                                      ? `Ulasan ${rev.orderId} ditampilkan kembali.`
+                                      : `Ulasan ${rev.orderId} disembunyikan.`
+                                  );
+                                }}
+                                className="min-h-[34px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white/85 flex items-center gap-1.5"
+                              >
+                                {rev.hidden ? (
+                                  <>
+                                    <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                                    <span>Tampilkan</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <EyeOff className="w-3.5 h-3.5 text-[#F59E0B]" />
+                                    <span>Sembunyikan</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    title: 'Hapus ulasan pelanggan?',
+                                    message: `Ulasan untuk driver "${rev.driverName}" (${rev.orderId}) akan dihapus dari daftar lokal.`,
+                                    onConfirm: () => {
+                                      onReviewsChange(
+                                        reviews.filter((item) => item.id !== rev.id)
+                                      );
+                                      setDeleteTarget(null);
+                                      flashNotice(`Ulasan ${rev.orderId} dihapus.`);
+                                    },
+                                  })
+                                }
+                                className="min-h-[34px] px-3 rounded-lg bg-[#331E20] hover:bg-[#46272A] text-xs font-bold text-[#FCA5A5] flex items-center gap-1.5"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
               </div>
             )}
 
@@ -1688,8 +2117,10 @@ export function AdminDashboard({
                       onClick={() => {
                         setDraftTariffs(DEFAULT_INDONESIA_TARIFFS);
                         setDraftFoodFee('2000');
+                        setDraftFareStep('500');
+                        setFareStepError(null);
                         onResetDefaultTariffs();
-                        flashNotice('Tarif dikembalikan ke default contoh.');
+                        flashNotice('Tarif & langkah tawar dikembalikan ke default contoh (Rp500).');
                       }}
                       className="min-h-[38px] px-3 rounded-xl bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
@@ -1736,27 +2167,68 @@ export function AdminDashboard({
                     })}
                   </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-2 border-t border-white/[0.07]">
-                    <label className="block w-full sm:w-[240px] space-y-1">
-                      <span className="text-xs font-semibold text-white/80">
-                        Biaya layanan Food (Rp)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={draftFoodFee}
-                        onChange={(e) => setDraftFoodFee(e.target.value)}
-                        className="w-full min-h-[42px] px-3 rounded-xl bg-[#262626] border border-white/[0.08] text-sm font-bold text-white tabular-nums focus:outline-none focus:border-[#E51E2B]"
-                      />
-                    </label>
+                  <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-3 border-t border-white/[0.07]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-white/80">
+                          Biaya layanan Food (Rp)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={draftFoodFee}
+                          onChange={(e) => setDraftFoodFee(e.target.value)}
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-[#262626] border border-white/[0.08] text-sm font-bold text-white tabular-nums focus:outline-none focus:border-[#E51E2B]"
+                        />
+                      </label>
+
+                      <div className="space-y-1">
+                        <label htmlFor="admin-fare-step-input" className="block text-xs font-semibold text-white/80">
+                          Langkah tawar naik/turun +/- (Rp)
+                        </label>
+                        <input
+                          id="admin-fare-step-input"
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={draftFareStep}
+                          onChange={(e) => {
+                            setDraftFareStep(e.target.value);
+                            setFareStepError(null);
+                          }}
+                          placeholder="Contoh: 1500 atau 3000"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-[#262626] border border-white/[0.08] text-sm font-bold text-white tabular-nums focus:outline-none focus:border-[#E51E2B]"
+                        />
+                        <p className="text-[11px] text-white/60">
+                          Bebas diisi angka Rupiah positif (contoh: 1500 atau 3000). Langsung dipakai tombol -/+ tawar customer sebelum order.
+                        </p>
+                        {fareStepError && (
+                          <p className="text-xs font-semibold text-[#FF6B74]">{fareStepError}</p>
+                        )}
+                      </div>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => {
                         const fee = Math.max(0, Number(draftFoodFee) || 0);
-                        onSaveDefaultTariffs(draftTariffs, Math.round(fee));
-                        flashNotice('Tarif & biaya layanan tersimpan di localStorage.');
+                        const cleanedStepRaw = draftFareStep.trim().replace(/[.,_\s]/g, '');
+                        const parsedStep = cleanedStepRaw ? Number(cleanedStepRaw) : NaN;
+                        if (!Number.isFinite(parsedStep) || parsedStep <= 0) {
+                          setFareStepError(
+                            'Langkah tawar harus angka positif lebih dari 0 (contoh: 1500 atau 3000).'
+                          );
+                          return;
+                        }
+                        const normalizedStep = Math.max(1, Math.round(parsedStep));
+                        setFareStepError(null);
+                        setDraftFareStep(String(normalizedStep));
+                        onSaveDefaultTariffs(draftTariffs, Math.round(fee), normalizedStep);
+                        flashNotice(
+                          `Tarif, biaya layanan & langkah tawar (${formatRupiah(normalizedStep)}) tersimpan.`
+                        );
                       }}
-                      className="min-h-[46px] px-6 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white whitespace-nowrap"
+                      className="min-h-[46px] px-6 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white whitespace-nowrap shrink-0"
                     >
                       Simpan Tarif
                     </button>
@@ -2035,6 +2507,20 @@ export function AdminDashboard({
               flashNotice(`Driver ${payload.name} ditambahkan.`);
             }
             setDriverModalOpen(false);
+          }}
+        />
+      )}
+
+      {editingReview && (
+        <ReviewFormModal
+          initial={editingReview}
+          onClose={() => setEditingReview(null)}
+          onSave={(updated) => {
+            onReviewsChange(
+              reviews.map((item) => (item.id === updated.id ? updated : item))
+            );
+            setEditingReview(null);
+            flashNotice(`Ulasan ${updated.orderId} diperbarui.`);
           }}
         />
       )}

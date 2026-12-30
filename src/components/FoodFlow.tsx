@@ -36,6 +36,7 @@ import {
   FoodOrder,
   FoodOrderStatus,
   FoodPaymentMethod,
+  PaymentStatus,
   Place,
   RegionTariffTable,
   Restaurant,
@@ -43,6 +44,7 @@ import {
 import { formatDistance, formatRupiah, haversineKm } from '../utils/format';
 import { attachOsmTileLayer } from '../utils/osmTiles';
 import { KAMOJ_SOCIAL_LINKS, QrisBadge, WhatsAppBrandIcon } from './Icons';
+import { QrisPaymentModal } from './QrisPaymentModal';
 
 interface FoodFlowProps {
   deliveryAddress: Place;
@@ -65,6 +67,7 @@ interface FoodFlowProps {
     distanceKm: number;
     etaMin: number;
     paymentMethod: FoodPaymentMethod;
+    paymentStatus?: PaymentStatus;
     note?: string;
   }) => void;
   onAdvanceFoodOrderStatus: (orderId: string, nextStatus: FoodOrderStatus) => void;
@@ -96,7 +99,7 @@ function FoodRouteMiniMap({
       doubleClickZoom: false,
     });
     map.attributionControl.setPrefix(false);
-    const cleanupTiles = attachOsmTileLayer(map, 20);
+    const cleanupTiles = attachOsmTileLayer(map, 19);
 
     const restoIcon = L.divIcon({
       className: 'kamoj-food-pin',
@@ -177,6 +180,8 @@ export function FoodFlow({
   // Checkout state
   const [paymentMethod, setPaymentMethod] = useState<FoodPaymentMethod>('tunai');
   const [orderNote, setOrderNote] = useState('');
+  const [qrisModalOpen, setQrisModalOpen] = useState(false);
+  const [qrisRefCode, setQrisRefCode] = useState('');
 
   // Anchor restaurants around user's active GPS/city coordinates
   const restaurants = useMemo(
@@ -317,7 +322,7 @@ export function FoodFlow({
     onCartChange(next);
   };
 
-  const handleCheckoutSubmit = () => {
+  const submitFoodOrder = (method: FoodPaymentMethod, paymentStatus: PaymentStatus) => {
     if (!cartRestaurant || cart.length === 0) return;
     onPlaceFoodOrder({
       restaurant: cartRestaurant,
@@ -328,10 +333,21 @@ export function FoodFlow({
       total: cartTotal,
       distanceKm: cartDeliveryInfo.dist,
       etaMin: cartRestaurant.etaMin + Math.round(cartDeliveryInfo.dist * 2),
-      paymentMethod,
+      paymentMethod: method,
+      paymentStatus,
       note: orderNote.trim() || undefined,
     });
     setOrderNote('');
+  };
+
+  const handleCheckoutSubmit = () => {
+    if (!cartRestaurant || cart.length === 0) return;
+    if (paymentMethod === 'qris') {
+      setQrisRefCode(`KMF-${Date.now().toString().slice(-6)}`);
+      setQrisModalOpen(true);
+      return;
+    }
+    submitFoodOrder(paymentMethod, 'unpaid');
   };
 
   const currentStepIdx = activeFoodOrder
@@ -824,8 +840,8 @@ export function FoodFlow({
                     >
                       <QrisBadge />
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold text-white">QRIS</div>
-                        <div className="text-xs text-white/55">Simulasi — belum tersambung payment gateway backend</div>
+                        <div className="text-sm font-bold text-white">Simulasi Bayar QRIS</div>
+                        <div className="text-xs text-white/55">Simulasi QRIS — bukan pembayaran nyata</div>
                       </div>
                     </button>
 
@@ -913,6 +929,7 @@ export function FoodFlow({
                     </div>
                     <div className="text-[11px] uppercase text-white/50">
                       {activeFoodOrder.paymentMethod}
+                      {activeFoodOrder.paymentStatus === 'paid_simulasi' ? ' · Lunas (Simulasi)' : ''}
                     </div>
                   </div>
                 </div>
@@ -982,58 +999,63 @@ export function FoodFlow({
               </div>
 
               {/* Driver card */}
-              <div className="p-4 rounded-2xl bg-[#1E1E1E] border border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-[#1E1E1E] border border-white/15 space-y-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-full bg-[#E51E2B] flex items-center justify-center font-extrabold text-white shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-[#E51E2B] flex items-center justify-center font-extrabold text-white shrink-0 kamoj-keep-white">
                     {activeFoodOrder.driverName.charAt(0)}
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-sm font-extrabold text-white">
                       <span className="truncate">{activeFoodOrder.driverName}</span>
-                      <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                      <span className="tabular-nums">{activeFoodOrder.driverRating.toFixed(2)}</span>
+                      <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
+                      <span className="tabular-nums font-bold text-white">
+                        {activeFoodOrder.driverRating.toFixed(2)}
+                      </span>
                     </div>
-                    <div className="text-xs text-white/60 truncate">
-                      {activeFoodOrder.driverVehicle} · {activeFoodOrder.driverPlate}
+                    <div className="text-xs font-medium text-white/85 truncate mt-0.5 tabular-nums">
+                      {activeFoodOrder.driverVehicle} · {activeFoodOrder.driverPlate} ·{' '}
+                      {formatDistance(activeFoodOrder.distanceKm)}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="grid grid-cols-2 gap-2.5">
                   <a
                     href={KAMOJ_SOCIAL_LINKS.whatsapp}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="WhatsApp KamOjek"
-                    className="w-10 h-10 rounded-full hover:opacity-90 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#2A2A2A] hover:bg-[#363636] border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
                   >
-                    <WhatsAppBrandIcon size={36} />
+                    <WhatsAppBrandIcon size={18} />
+                    <span>Chat Driver</span>
                   </a>
                   <a
                     href="tel:081234567890"
                     aria-label="Telepon driver"
-                    className="w-10 h-10 rounded-full bg-[#2A2A2A] hover:bg-[#363636] flex items-center justify-center text-[#E51E2B]"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#2A2A2A] hover:bg-[#363636] border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
                   >
-                    <PhoneCall className="w-4 h-4" />
+                    <PhoneCall className="w-4 h-4 text-[#E51E2B]" />
+                    <span>Telepon</span>
                   </a>
                 </div>
               </div>
 
               {/* Order summary */}
-              <div className="p-4 rounded-2xl bg-[#1E1E1E] border border-white/[0.08] space-y-2 text-xs">
-                <div className="font-bold text-white text-sm">
+              <div className="p-4 rounded-2xl bg-[#1E1E1E] border border-white/15 space-y-2 text-xs">
+                <div className="font-extrabold text-white text-sm">
                   {activeFoodOrder.restaurantName}
                 </div>
-                <div className="text-white/60">
+                <div className="text-white/80">
                   Antar ke: {activeFoodOrder.deliveryAddress.name} ({activeFoodOrder.deliveryAddress.address})
                 </div>
-                <div className="divide-y divide-white/[0.06] pt-1">
+                <div className="divide-y divide-white/[0.08] pt-1">
                   {activeFoodOrder.items.map((it) => (
-                    <div key={it.cartKey} className="py-1.5 flex justify-between gap-2 text-white/85">
+                    <div key={it.cartKey} className="py-1.5 flex justify-between gap-2 text-white/90">
                       <span className="truncate">
                         {it.quantity}× {it.name}
                         {it.variantLabel ? ` (${it.variantLabel})` : ''}
                       </span>
-                      <span className="tabular-nums shrink-0">
+                      <span className="tabular-nums font-semibold shrink-0">
                         {formatRupiah(it.unitPrice * it.quantity)}
                       </span>
                     </div>
@@ -1115,7 +1137,9 @@ export function FoodFlow({
               onClick={handleCheckoutSubmit}
               className="w-full min-h-[56px] px-5 rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-base flex items-center justify-between gap-3 transition-colors active:scale-[0.99]"
             >
-              <span>Pesan Sekarang</span>
+              <span>
+                {paymentMethod === 'qris' ? 'Bayar QRIS (Simulasi)' : 'Pesan Sekarang'}
+              </span>
               <span className="tabular-nums">{formatRupiah(cartTotal)}</span>
             </button>
           </div>
@@ -1258,6 +1282,29 @@ export function FoodFlow({
           </div>
         </div>
       )}
+
+      {/* SIMULASI BAYAR QRIS (FOOD) */}
+      <QrisPaymentModal
+        open={qrisModalOpen}
+        title={cartRestaurant ? `KamOjek Food · ${cartRestaurant.name}` : 'KamOjek Food'}
+        subtitle={`${cartCount} item pesanan makanan`}
+        amount={cartTotal}
+        referenceCode={qrisRefCode || 'KMF-SIM'}
+        allowSwitchToCash
+        cashButtonLabel="Ganti ke Tunai"
+        onConfirmPaid={() => {
+          setQrisModalOpen(false);
+          submitFoodOrder('qris', 'paid_simulasi');
+          onTriggerToast('QRIS Simulasi berhasil', 'Pesanan Food diteruskan ke restoran.');
+        }}
+        onSwitchToCash={() => {
+          setQrisModalOpen(false);
+          setPaymentMethod('tunai');
+          submitFoodOrder('tunai', 'unpaid');
+          onTriggerToast('Beralih ke Tunai', 'Pesanan Food dibuat dengan metode Tunai.');
+        }}
+        onCancel={() => setQrisModalOpen(false)}
+      />
     </div>
   );
 }

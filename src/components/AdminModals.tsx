@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { Star, X } from 'lucide-react';
 import {
   ADMIN_SERVICE_LABELS,
+  DRIVER_RATING_TAGS,
 } from '../data/admin';
 import {
   AdminDriver,
@@ -11,6 +12,7 @@ import {
   DesignCategory,
   DesignItem,
   DesignServicePackage,
+  DriverReview,
   EbookCategory,
   EbookItem,
   VideoCategory,
@@ -1146,3 +1148,138 @@ export function VideoServiceFormModal({
     </ModalFrame>
   );
 }
+
+export function ReviewFormModal({
+  initial,
+  onClose,
+  onSave,
+}: {
+  initial: DriverReview;
+  onClose: () => void;
+  onSave: (updated: DriverReview) => void;
+}) {
+  const [rating, setRating] = useState<1 | 2 | 3 | 4 | 5>(initial.rating);
+  const [tags, setTags] = useState<string[]>(initial.tags || []);
+  const [comment, setComment] = useState(initial.comment || '');
+  const [hidden, setHidden] = useState(Boolean(initial.hidden));
+
+  const toggleTag = (tag: string) => {
+    setTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave({
+      ...initial,
+      rating,
+      tags,
+      comment: comment.trim(),
+      hidden,
+      editedByAdmin: true,
+    });
+  };
+
+  return (
+    <ModalFrame
+      title={`Edit Ulasan · ${initial.orderId}`}
+      subtitle={`Driver: ${initial.driverName} · Data contoh / simulasi lokal`}
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className={labelCls}>Rating Bintang (1–5)</label>
+          <div className="flex items-center gap-2">
+            {([1, 2, 3, 4, 5] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`${n} bintang`}
+                onClick={() => setRating(n)}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                  n <= rating
+                    ? 'bg-[#2E1417] border-[#E51E2B]'
+                    : 'bg-[#262626] border-white/[0.08]'
+                }`}
+              >
+                <Star
+                  className={`w-5 h-5 ${
+                    n <= rating ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/30'
+                  }`}
+                />
+              </button>
+            ))}
+            <span className="ml-2 text-xs font-extrabold text-white tabular-nums">
+              {rating}/5
+            </span>
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls}>Tag Cepat</label>
+          <div className="flex flex-wrap gap-2">
+            {DRIVER_RATING_TAGS.map((tag) => {
+              const active = tags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => toggleTag(tag)}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-bold border transition-colors ${
+                    active
+                      ? 'bg-[#E51E2B] text-white border-[#E51E2B]'
+                      : 'bg-[#262626] text-white/80 border-white/[0.08]'
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls}>Isi Ulasan</label>
+          <textarea
+            className={`${inputCls} py-2.5 resize-none`}
+            rows={3}
+            maxLength={240}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Ulasan pelanggan..."
+          />
+        </div>
+
+        <label className="flex items-center justify-between p-3 rounded-xl bg-[#242424] cursor-pointer">
+          <span className="text-xs font-semibold text-white">
+            Sembunyikan ulasan (kecualikan dari perhitungan rata-rata)
+          </span>
+          <input
+            type="checkbox"
+            checked={hidden}
+            onChange={(e) => setHidden(e.target.checked)}
+            className="w-4 h-4 accent-[#E51E2B]"
+          />
+        </label>
+
+        <div className="flex gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[46px] px-5 rounded-xl bg-[#2A2A2A] text-sm font-bold text-white"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            className="flex-1 min-h-[46px] rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white"
+          >
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+

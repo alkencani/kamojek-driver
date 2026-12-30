@@ -1,14 +1,14 @@
 import L from 'leaflet';
 
-export const CARTO_PRIMARY_TILE_URL =
-  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+export const ESRI_PRIMARY_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
 
-export const CARTO_FALLBACK_TILE_URLS = [
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+export const ESRI_FALLBACK_TILE_URLS = [
+  'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
 ];
 
-export const CARTO_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>';
+export const ESRI_ATTRIBUTION =
+  'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom, 2012';
 
 // Subtle neutral canvas fallback tile so offline/blocked tiles never show broken image icons
 const NEUTRAL_ERROR_TILE_SVG =
@@ -29,15 +29,16 @@ export interface MapTileController {
 }
 
 /**
- * Attach policy-compliant CARTO basemap tiles (no API key required, subdomains abcd).
- * Automatically falls back to CARTO Voyager and a neutral grid fallback tile if loading fails.
+ * Attach Esri World Street Map tiles (zero API key required, {z}/{y}/{x} order).
+ * Automatically falls back to Esri's secondary endpoint and a neutral grid fallback tile if loading fails.
  */
 export function attachMapTileController(
   map: L.Map,
-  maxZoom = 20,
+  maxZoom = 19,
   onStatusChange?: (status: MapTileStatus) => void
 ): MapTileController {
-  const candidates = [CARTO_PRIMARY_TILE_URL, ...CARTO_FALLBACK_TILE_URLS];
+  const candidates = [ESRI_PRIMARY_TILE_URL, ...ESRI_FALLBACK_TILE_URLS];
+  const resolvedMaxZoom = Math.min(maxZoom, 19);
   let activeIndex = 0;
   let loadedCount = 0;
   let errorCount = 0;
@@ -64,10 +65,12 @@ export function attachMapTileController(
 
     const url = candidates[index];
     const layer = L.tileLayer(url, {
-      attribution: CARTO_ATTRIBUTION,
-      subdomains: 'abcd',
-      maxZoom,
+      attribution: ESRI_ATTRIBUTION,
+      maxZoom: resolvedMaxZoom,
+      maxNativeZoom: 19,
       detectRetina: false,
+      keepBuffer: 4,
+      updateWhenIdle: false,
       crossOrigin: true,
       errorTileUrl: NEUTRAL_ERROR_TILE_URL,
     });
@@ -114,7 +117,7 @@ export function attachMapTileController(
 
 export function attachOsmTileLayer(
   map: L.Map,
-  maxZoom = 20,
+  maxZoom = 19,
   onStatusChange?: (status: MapTileStatus) => void
 ): () => void {
   return attachMapTileController(map, maxZoom, onStatusChange).cleanup;

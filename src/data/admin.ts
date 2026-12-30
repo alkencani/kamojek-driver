@@ -4,7 +4,10 @@ import {
   AdminPromo,
   AdminSeedOrder,
   AdminUnifiedOrderStatus,
+  DriverReview,
 } from '../types';
+
+export const DRIVER_RATING_TAGS = ['Ramah', 'Cepat', 'Aman', 'Bersih'] as const;
 
 export const ADMIN_SERVICE_LABELS: Record<AdminOrderService, string> = {
   motor: 'Motor',
@@ -286,3 +289,99 @@ export const DEFAULT_ADMIN_PROMOS: AdminPromo[] = [
     isSample: true,
   },
 ];
+
+export const DEFAULT_ADMIN_REVIEWS: DriverReview[] = [
+  {
+    id: 'rev-01',
+    orderId: 'MTR-204088',
+    service: 'motor',
+    driverId: 'drv-03',
+    driverName: 'Deni Kurniawan',
+    customerName: 'Siti Rahma',
+    rating: 5,
+    tags: ['Ramah', 'Cepat', 'Aman'],
+    comment: 'Driver datang tepat waktu, helm bersih dan wangi, perjalanan lancar.',
+    createdAt: hoursAgo(2.0),
+    hidden: false,
+    isSample: true,
+  },
+  {
+    id: 'rev-02',
+    orderId: 'MBL-309195',
+    service: 'mobil',
+    driverId: 'drv-04',
+    driverName: 'Rizky Hidayat',
+    customerName: 'Dewi Lestari',
+    rating: 5,
+    tags: ['Bersih', 'Aman', 'Ramah'],
+    comment: 'Mobil dingin dan nyaman, bantu angkat koper dengan sopan.',
+    createdAt: hoursAgo(4.2),
+    hidden: false,
+    isSample: true,
+  },
+  {
+    id: 'rev-03',
+    orderId: 'KRR-412004',
+    service: 'kurir',
+    driverId: 'drv-05',
+    driverName: 'Fajar Ramadhan',
+    customerName: 'Toko Sinar Jaya',
+    rating: 4,
+    tags: ['Cepat', 'Aman'],
+    comment: 'Paket dokumen sampai ke resepsionis sesuai catatan dan aman.',
+    createdAt: hoursAgo(0.9),
+    hidden: false,
+    isSample: true,
+  },
+  {
+    id: 'rev-04',
+    orderId: 'MTR-204101',
+    service: 'motor',
+    driverId: 'drv-01',
+    driverName: 'Andi Saputra',
+    customerName: 'Raka Pratama',
+    rating: 5,
+    tags: ['Ramah', 'Cepat', 'Bersih'],
+    comment: 'Rute dipilih menghindari macet, sangat membantu saat jam sibuk.',
+    createdAt: hoursAgo(0.3),
+    hidden: false,
+    isSample: true,
+  },
+];
+
+/**
+ * Hitung statistik ulasan yang terlihat (tidak disembunyikan admin) untuk seorang driver.
+ */
+export function getDriverReviewStats(driverName: string, reviews: DriverReview[]) {
+  const key = driverName.trim().toLowerCase();
+  const matching = reviews.filter(
+    (r) => !r.hidden && r.driverName.trim().toLowerCase() === key
+  );
+  if (matching.length === 0) {
+    return { count: 0, average: null as number | null };
+  }
+  const sum = matching.reduce((acc, r) => acc + r.rating, 0);
+  return {
+    count: matching.length,
+    average: Number((sum / matching.length).toFixed(2)),
+  };
+}
+
+/**
+ * Rating tampil driver: utamakan override Admin jika ada, jika tidak pakai rata-rata ulasan
+ * terlihat (atau fallback ke rating awal driver).
+ */
+export function getDriverDisplayedRating(
+  driver: Pick<AdminDriver, 'name' | 'rating' | 'ratingOverride'>,
+  reviews: DriverReview[]
+): number {
+  if (typeof driver.ratingOverride === 'number' && Number.isFinite(driver.ratingOverride)) {
+    return Math.min(5, Math.max(1, Number(driver.ratingOverride.toFixed(2))));
+  }
+  const stats = getDriverReviewStats(driver.name, reviews);
+  if (stats.average !== null) {
+    return Number(((driver.rating + stats.average) / 2).toFixed(2));
+  }
+  return driver.rating;
+}
+

@@ -84,9 +84,10 @@ export function GoogleLogo() {
 export type ServiceIconId = VehicleId | 'desain';
 
 /**
- * Unified KamOj line-icon set for Motor, Mobil, Kurir, Food, and Desain.
- * All 5 icons share identical viewBox (0 0 24 24), uniform stroke weight,
- * rounded caps/joins, currentColor (white in dark / black in light), and one subtle red accent.
+ * Unified luxury KamOj icon suite for Motor, Mobil, Kurir, Food, and Desain.
+ * All 5 icons share identical viewBox (0 0 32 32), balanced visual weight,
+ * refined metallic/satin gradients with KamOj Red accents, and clear dual-theme legibility.
+ * Set accent={false} for tiny monochrome currentColor badges.
  */
 export function ServiceLineIcon({
   service,
@@ -101,16 +102,74 @@ export function ServiceLineIcon({
   accent?: boolean;
   className?: string;
 }) {
-  const accentStroke = accent ? '#E51E2B' : 'currentColor';
-  const common = {
+  const uid = React.useId().replace(/:/g, '');
+
+  if (!accent) {
+    const monoCommon = {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth,
+      strokeLinecap: 'round' as const,
+      strokeLinejoin: 'round' as const,
+      className: `shrink-0 ${className}`.trim(),
+      'aria-hidden': true as const,
+    };
+    switch (service) {
+      case 'motor':
+        return (
+          <svg {...monoCommon}>
+            <circle cx="5.5" cy="17" r="3" />
+            <circle cx="18.5" cy="17" r="3" />
+            <path d="M5.5 17H11l3-5.5h3.5" />
+            <path d="M8.5 11.5h5" />
+            <path d="M16 7.5h2l1.5 9.5" />
+          </svg>
+        );
+      case 'mobil':
+        return (
+          <svg {...monoCommon}>
+            <path d="M3.5 15.5v-2.2c0-.8.5-1.5 1.3-1.8L6.5 8c.4-.9 1.3-1.5 2.3-1.5h6.4c1 0 1.9.6 2.3 1.5l1.7 3.5c.8.3 1.3 1 1.3 1.8v2.2" />
+            <path d="M3.5 15.5h17" />
+            <circle cx="7.2" cy="16.2" r="2.2" />
+            <circle cx="16.8" cy="16.2" r="2.2" />
+          </svg>
+        );
+      case 'kurir':
+        return (
+          <svg {...monoCommon}>
+            <path d="M12 3 20 7.2v9.6L12 21l-8-4.2V7.2L12 3Z" />
+            <path d="M4 7.2 12 11.4l8-4.2" />
+            <path d="M12 11.4V21" />
+          </svg>
+        );
+      case 'food':
+        return (
+          <svg {...monoCommon}>
+            <path d="M3.5 17.5h17" />
+            <path d="M5.5 17.5a6.5 6.5 0 0 1 13 0" />
+            <path d="M8 19.8h8" />
+            <circle cx="12" cy="8.2" r="1.4" />
+          </svg>
+        );
+      case 'desain':
+        return (
+          <svg {...monoCommon}>
+            <rect x="3.5" y="4" width="17" height="16" rx="3" />
+            <path d="M12 7.5 15.2 13l-2.1 4h-2.2l-2.1-4L12 7.5Z" />
+            <path d="M12 7.5v4" />
+          </svg>
+        );
+    }
+  }
+
+  const svgProps = {
     width: size,
     height: size,
-    viewBox: '0 0 24 24',
+    viewBox: '0 0 32 32',
     fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
     className: `shrink-0 ${className}`.trim(),
     'aria-hidden': true as const,
   };
@@ -118,52 +177,247 @@ export function ServiceLineIcon({
   switch (service) {
     case 'motor':
       return (
-        <svg {...common}>
-          <circle cx="5.5" cy="17" r="3" />
-          <circle cx="18.5" cy="17" r="3" />
-          <path d="M5.5 17H11l3-5.5h3.5" />
-          <path d="M8.5 11.5h5" />
-          <path d="M16 7.5h2l1.5 9.5" />
-          <path d="M17.5 11.5H20" stroke={accentStroke} />
+        <svg {...svgProps}>
+          <defs>
+            <linearGradient id={`${uid}-m-body`} x1="6" y1="8" x2="26" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#475569" />
+              <stop offset="52%" stopColor="#1E293B" />
+              <stop offset="100%" stopColor="#0F172A" />
+            </linearGradient>
+            <linearGradient id={`${uid}-m-red`} x1="10" y1="9" x2="25" y2="17" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FF4B57" />
+              <stop offset="55%" stopColor="#E51E2B" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+            <linearGradient id={`${uid}-m-metal`} x1="8" y1="15" x2="24" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#F1F5F9" />
+              <stop offset="100%" stopColor="#64748B" />
+            </linearGradient>
+            <linearGradient id={`${uid}-m-glass`} x1="19" y1="6" x2="24" y2="12" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#BAE6FD" />
+              <stop offset="100%" stopColor="#1E3A5F" />
+            </linearGradient>
+          </defs>
+          {/* Ground shadow */}
+          <ellipse cx="16" cy="26.8" rx="11.5" ry="1.8" fill="#0F172A" fillOpacity="0.28" />
+          {/* Rear & front luxury alloy wheels */}
+          <circle cx="7.4" cy="21.4" r="4.3" fill="#0F172A" stroke="#64748B" strokeWidth="0.7" />
+          <circle cx="7.4" cy="21.4" r="2.35" fill={`url(#${uid}-m-metal)`} />
+          <circle cx="7.4" cy="21.4" r="0.95" fill="#E51E2B" />
+          <circle cx="24.5" cy="21.4" r="4.3" fill="#0F172A" stroke="#64748B" strokeWidth="0.7" />
+          <circle cx="24.5" cy="21.4" r="2.35" fill={`url(#${uid}-m-metal)`} />
+          <circle cx="24.5" cy="21.4" r="0.95" fill="#E51E2B" />
+          {/* Exhaust & swingarm metallic */}
+          <path d="M7.6 21.3L14.8 19.6L17.4 16.2" stroke={`url(#${uid}-m-metal)`} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M4.2 19.8L10.6 18.8" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round" />
+          {/* Front telescopic fork */}
+          <path d="M19.8 11.4L24.4 21.2" stroke={`url(#${uid}-m-metal)`} strokeWidth="2" strokeLinecap="round" />
+          {/* Smoked windscreen */}
+          <path d="M19.6 8.3L22.5 6.8C23.1 6.5 23.8 7 23.6 7.7L22.7 11.2H19.8L19.6 8.3Z" fill={`url(#${uid}-m-glass)`} stroke="#94A3B8" strokeWidth="0.55" />
+          {/* Sculpted obsidian body + tail */}
+          <path d="M4.6 14.2L10.8 12.6L17.2 13.1L20.4 17.8L13.2 19.4L6.8 16.5L4.6 14.2Z" fill={`url(#${uid}-m-body)`} stroke="#94A3B8" strokeWidth="0.6" strokeLinejoin="round" />
+          {/* Tailored leather seat */}
+          <path d="M7.2 13.6C8.8 12.1 11.8 12 13.8 13.3L12.6 14.3H7.4L7.2 13.6Z" fill="#1F2937" stroke="#64748B" strokeWidth="0.45" />
+          {/* Signature KamOj crimson sport fairing & cowl */}
+          <path d="M13.3 13.2C15.8 11.5 19.8 10.6 22.8 11.4L25.4 14.8C24.2 15.6 21.8 16.2 19.4 16.1L14.5 15.6L13.3 13.2Z" fill={`url(#${uid}-m-red)`} stroke="#FCA5A5" strokeWidth="0.45" strokeLinejoin="round" />
+          {/* Handlebar */}
+          <path d="M18.2 9.4H20.6" stroke="#E2E8F0" strokeWidth="1.5" strokeLinecap="round" />
+          {/* Warm LED headlamp & crimson tail lamp */}
+          <ellipse cx="24.9" cy="14" rx="1.15" ry="0.85" fill="#FEF08A" />
+          <circle cx="5.2" cy="14.2" r="0.85" fill="#FF4B57" />
         </svg>
       );
+
     case 'mobil':
       return (
-        <svg {...common}>
-          <path d="M3.5 15.5v-2.2c0-.8.5-1.5 1.3-1.8L6.5 8c.4-.9 1.3-1.5 2.3-1.5h6.4c1 0 1.9.6 2.3 1.5l1.7 3.5c.8.3 1.3 1 1.3 1.8v2.2" />
-          <path d="M3.5 15.5h17" />
-          <path d="M6.8 11.5h10.4" />
-          <circle cx="7.2" cy="16.2" r="2.2" fill="none" />
-          <circle cx="16.8" cy="16.2" r="2.2" fill="none" />
-          <line x1="18.5" y1="13.5" x2="20" y2="13.5" stroke={accentStroke} />
+        <svg {...svgProps}>
+          <defs>
+            <linearGradient id={`${uid}-c-body`} x1="4" y1="11" x2="28" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#475569" />
+              <stop offset="45%" stopColor="#1E293B" />
+              <stop offset="100%" stopColor="#0F172A" />
+            </linearGradient>
+            <linearGradient id={`${uid}-c-glass`} x1="9" y1="9" x2="21" y2="15" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#BAE6FD" />
+              <stop offset="55%" stopColor="#38BDF8" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#1E3A5F" />
+            </linearGradient>
+            <linearGradient id={`${uid}-c-red`} x1="3" y1="16" x2="29" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FF4B57" />
+              <stop offset="55%" stopColor="#E51E2B" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+            <linearGradient id={`${uid}-c-rim`} x1="6" y1="18" x2="12" y2="24" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#F8FAFC" />
+              <stop offset="100%" stopColor="#94A3B8" />
+            </linearGradient>
+          </defs>
+          {/* Ground shadow */}
+          <ellipse cx="16" cy="25.6" rx="13" ry="1.8" fill="#0F172A" fillOpacity="0.3" />
+          {/* Executive Sedan Body Silhouette */}
+          <path
+            d="M3.2 19.6V17.1C3.2 15.8 4 14.8 5.2 14.4L8.6 10.6C9.6 9.5 11 8.9 12.6 8.9H18.4C20.2 8.9 21.8 9.7 22.9 11.1L25.3 14.1L27.9 14.9C28.8 15.2 29.3 16 29.3 16.9V19.6C29.3 20.5 28.6 21.2 27.7 21.2H4.8C3.9 21.2 3.2 20.5 3.2 19.6Z"
+            fill={`url(#${uid}-c-body)`}
+            stroke="#94A3B8"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+          {/* Panoramic sapphire-smoked cabin glass */}
+          <path
+            d="M9.6 14.1L11.3 11.2C11.8 10.4 12.6 10 13.5 10H18.1C19.2 10 20.2 10.6 20.9 11.5L23 14.1H9.6Z"
+            fill={`url(#${uid}-c-glass)`}
+            stroke="#CBD5E1"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          {/* Center B-pillar */}
+          <line x1="16.2" y1="10" x2="16" y2="14.1" stroke="#0F172A" strokeWidth="1.25" />
+          {/* Metallic beltline highlight */}
+          <path d="M5.6 15.5H26.4" stroke="#CBD5E1" strokeOpacity="0.65" strokeWidth="0.7" strokeLinecap="round" />
+          {/* Signature KamOj Red lower aero trim */}
+          <path d="M4.2 19.7H28.3" stroke={`url(#${uid}-c-red)`} strokeWidth="1.8" strokeLinecap="round" />
+          {/* LED Headlight & Crimson Taillight */}
+          <path d="M27.3 15.7L29 16.2V17.4L27.1 17.1Z" fill="#FEF08A" />
+          <path d="M3.4 15.6L5 15.9V17.3L3.4 17.1Z" fill="#FF4B57" />
+          {/* Front & Rear Luxury Alloy Wheels */}
+          <circle cx="9" cy="21.1" r="3.45" fill="#0F172A" stroke="#64748B" strokeWidth="0.6" />
+          <circle cx="9" cy="21.1" r="1.9" fill={`url(#${uid}-c-rim)`} />
+          <circle cx="9" cy="21.1" r="0.75" fill="#E51E2B" />
+          <circle cx="23.2" cy="21.1" r="3.45" fill="#0F172A" stroke="#64748B" strokeWidth="0.6" />
+          <circle cx="23.2" cy="21.1" r="1.9" fill={`url(#${uid}-c-rim)`} />
+          <circle cx="23.2" cy="21.1" r="0.75" fill="#E51E2B" />
         </svg>
       );
+
     case 'kurir':
       return (
-        <svg {...common}>
-          <path d="M12 3 20 7.2v9.6L12 21l-8-4.2V7.2L12 3Z" />
-          <path d="M4 7.2 12 11.4l8-4.2" />
-          <path d="M12 11.4V21" />
-          <path d="M8 5.1 16 9.3" stroke={accentStroke} />
+        <svg {...svgProps}>
+          <defs>
+            <linearGradient id={`${uid}-k-top`} x1="6" y1="5" x2="26" y2="15" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FDE8CE" />
+              <stop offset="100%" stopColor="#ECC191" />
+            </linearGradient>
+            <linearGradient id={`${uid}-k-left`} x1="5" y1="10" x2="16" y2="27" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#DDA265" />
+              <stop offset="100%" stopColor="#BD7B3C" />
+            </linearGradient>
+            <linearGradient id={`${uid}-k-right`} x1="16" y1="10" x2="27" y2="27" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#B67438" />
+              <stop offset="100%" stopColor="#854E1E" />
+            </linearGradient>
+            <linearGradient id={`${uid}-k-red`} x1="10" y1="7" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FF4B57" />
+              <stop offset="55%" stopColor="#E51E2B" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+          </defs>
+          {/* Ground shadow */}
+          <ellipse cx="16" cy="27.2" rx="9.5" ry="1.6" fill="#0F172A" fillOpacity="0.25" />
+          {/* Top face */}
+          <path d="M16 4.8L26.5 10.2L16 15.6L5.5 10.2L16 4.8Z" fill={`url(#${uid}-k-top)`} stroke="#784418" strokeWidth="0.65" strokeLinejoin="round" />
+          {/* Left face */}
+          <path d="M5.5 10.2L16 15.6V26.6L5.5 21.2V10.2Z" fill={`url(#${uid}-k-left)`} stroke="#784418" strokeWidth="0.65" strokeLinejoin="round" />
+          {/* Right face */}
+          <path d="M26.5 10.2L16 15.6V26.6L26.5 21.2V10.2Z" fill={`url(#${uid}-k-right)`} stroke="#784418" strokeWidth="0.65" strokeLinejoin="round" />
+          {/* Express KamOj Red ribbon strap */}
+          <path d="M10.4 7.7L20.9 13.1V17.4L18.4 16.1V14.4L7.9 9L10.4 7.7Z" fill={`url(#${uid}-k-red)`} />
+          {/* Crisp shipping label card on left panel */}
+          <path d="M7.5 15.4L12.8 18.1V21.7L7.5 19V15.4Z" fill="#F8FAFC" stroke="#64748B" strokeWidth="0.4" />
+          <path d="M8.5 17L11.7 18.6M8.5 18.3L10.9 19.5" stroke="#475569" strokeWidth="0.85" strokeLinecap="round" />
         </svg>
       );
+
     case 'food':
       return (
-        <svg {...common}>
-          <path d="M3.5 17.5h17" />
-          <path d="M5.5 17.5a6.5 6.5 0 0 1 13 0" />
-          <path d="M8 19.8h8" />
-          <circle cx="12" cy="8.2" r="1.4" stroke={accentStroke} />
-          <path d="M9 14a3.4 3.4 0 0 1 3-2.4" stroke={accentStroke} />
+        <svg {...svgProps}>
+          <defs>
+            <linearGradient id={`${uid}-f-dome`} x1="8" y1="9" x2="24" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="48%" stopColor="#CBD5E1" />
+              <stop offset="100%" stopColor="#64748B" />
+            </linearGradient>
+            <linearGradient id={`${uid}-f-red`} x1="4" y1="21" x2="28" y2="25" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FF4B57" />
+              <stop offset="50%" stopColor="#E51E2B" />
+              <stop offset="100%" stopColor="#991B1B" />
+            </linearGradient>
+            <linearGradient id={`${uid}-f-gold`} x1="14" y1="6" x2="18" y2="11" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FDE68A" />
+              <stop offset="55%" stopColor="#F59E0B" />
+              <stop offset="100%" stopColor="#B45309" />
+            </linearGradient>
+          </defs>
+          {/* Ground shadow */}
+          <ellipse cx="16" cy="26.8" rx="11.5" ry="1.6" fill="#0F172A" fillOpacity="0.25" />
+          {/* Warm aroma curls */}
+          <path d="M12.2 7.2C11.7 6 12.6 5.2 12.3 4.2" stroke="#F59E0B" strokeWidth="1.25" strokeLinecap="round" />
+          <path d="M19.8 7.2C19.3 6 20.2 5.2 19.9 4.2" stroke="#E51E2B" strokeWidth="1.25" strokeLinecap="round" />
+          {/* Champagne-gold cloche finial */}
+          <circle cx="16" cy="9.2" r="2.1" fill={`url(#${uid}-f-gold)`} stroke="#78350F" strokeWidth="0.5" />
+          {/* Brushed satin-steel culinary cloche dome */}
+          <path
+            d="M6.3 21.2C6.3 15.2 10.6 10.7 16 10.7C21.4 10.7 25.7 15.2 25.7 21.2H6.3Z"
+            fill={`url(#${uid}-f-dome)`}
+            stroke="#475569"
+            strokeWidth="0.65"
+            strokeLinejoin="round"
+          />
+          {/* Specular sheen arc */}
+          <path d="M9.6 18.2C10.4 15.1 12.5 13.3 14.9 12.8" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.9" />
+          {/* Signature KamOj Red rimmed porcelain platter */}
+          <rect x="4" y="21.1" width="24" height="3.2" rx="1.6" fill={`url(#${uid}-f-red)`} stroke="#7F1D1D" strokeWidth="0.5" />
+          <rect x="8.5" y="24.2" width="15" height="1.5" rx="0.75" fill="#CBD5E1" />
         </svg>
       );
+
     case 'desain':
       return (
-        <svg {...common}>
-          <rect x="3.5" y="4" width="17" height="16" rx="3" />
-          <path d="M12 7.5 15.2 13l-2.1 4h-2.2l-2.1-4L12 7.5Z" />
-          <path d="M12 7.5v4" />
-          <circle cx="12" cy="12.2" r="1" fill={accentStroke} stroke={accentStroke} />
+        <svg {...svgProps}>
+          <defs>
+            <linearGradient id={`${uid}-d-card`} x1="4" y1="4" x2="27" y2="27" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#334155" />
+              <stop offset="100%" stopColor="#0F172A" />
+            </linearGradient>
+            <linearGradient id={`${uid}-d-gold`} x1="11" y1="7" x2="22" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#FDE68A" />
+              <stop offset="50%" stopColor="#F59E0B" />
+              <stop offset="100%" stopColor="#B45309" />
+            </linearGradient>
+            <linearGradient id={`${uid}-d-silver`} x1="11" y1="21" x2="21" y2="25" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#F8FAFC" />
+              <stop offset="100%" stopColor="#94A3B8" />
+            </linearGradient>
+          </defs>
+          {/* Artboard card canvas */}
+          <rect
+            x="4.5"
+            y="4.5"
+            width="23"
+            height="23"
+            rx="6"
+            fill={`url(#${uid}-d-card)`}
+            stroke="#94A3B8"
+            strokeWidth="0.75"
+          />
+          {/* Subtle vector guide curve & KamOj Red anchor node */}
+          <path d="M7.8 21.8C10 15.5 22 16.5 24.2 10.2" stroke="#E51E2B" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="8.2" cy="21.4" r="1.35" fill="#FFFFFF" stroke="#E51E2B" strokeWidth="1" />
+          <circle cx="23.8" cy="10.6" r="1.35" fill="#FFFFFF" stroke="#E51E2B" strokeWidth="1" />
+          {/* Luxury gold fountain pen nib */}
+          <path
+            d="M16 7.4L21 15.8L18.8 20.6H13.2L11 15.8L16 7.4Z"
+            fill={`url(#${uid}-d-gold)`}
+            stroke="#78350F"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+          {/* Pen slit & breather hole */}
+          <line x1="16" y1="8.2" x2="16" y2="14.2" stroke="#1E293B" strokeWidth="1.15" strokeLinecap="round" />
+          <circle cx="16" cy="14.8" r="1.15" fill="#1E293B" />
+          {/* Platinum pen collar */}
+          <rect x="12.6" y="20.6" width="6.8" height="2.6" rx="1" fill={`url(#${uid}-d-silver)`} stroke="#475569" strokeWidth="0.45" />
+          {/* Crimson accent jewel */}
+          <rect x="14.6" y="21.3" width="2.8" height="1.2" rx="0.6" fill="#E51E2B" />
         </svg>
       );
   }

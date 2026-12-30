@@ -35,6 +35,7 @@ import {
   DesignServiceType,
   EbookCategory,
   EbookItem,
+  PaymentMethod,
   UserProfile,
   VideoCategory,
   VideoItem,
@@ -44,6 +45,7 @@ import { formatRupiah, formatShortDate } from '../utils/format';
 import { DesignArtworkPreview } from './DesignArtworks';
 import { EbookCoverPreview } from './EbookArtworks';
 import { VideoArtworkPreview, VideoPreviewModal } from './VideoArtworks';
+import { QrisPaymentModal } from './QrisPaymentModal';
 import {
   PromoPriceBlock,
   ServicePromoRange,
@@ -187,6 +189,18 @@ export function DesignFlow({
   const [contact, setContact] = useState(user.phone || '');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
+  // Simulasi pembayaran QRIS / Tunai untuk Desain, Ebook & Video
+  const [creativePaymentMethod, setCreativePaymentMethod] = useState<PaymentMethod>('qris');
+  const [pendingQrisCheckout, setPendingQrisCheckout] = useState<{
+    title: string;
+    subtitle: string;
+    amount: number;
+    amountNote?: string;
+    referenceCode: string;
+    payload: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>;
+    onAfterCreate?: () => void;
+  } | null>(null);
+
   const filteredCatalog = useMemo(() => {
     if (selectedCategory === 'Semua') return visibleDesignItems;
     return visibleDesignItems.filter((item) => item.category === selectedCategory);
@@ -238,27 +252,69 @@ export function DesignFlow({
     if (!buyerContact && user.phone) setBuyerContact(user.phone);
   };
 
+  const finalizeCreativeOrder = (
+    payload: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>,
+    onAfterCreate?: () => void
+  ) => {
+    const created = onCreateDesignOrder(payload);
+    onAfterCreate?.();
+    setViewingOrderId(created.id);
+    setActiveTab('pesanan');
+  };
+
+  const triggerCreativeCheckout = (params: {
+    title: string;
+    subtitle: string;
+    amount: number;
+    amountNote?: string;
+    refPrefix: string;
+    payload: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>;
+    onAfterCreate?: () => void;
+  }) => {
+    if (creativePaymentMethod === 'qris' && params.amount > 0) {
+      setPendingQrisCheckout({
+        title: params.title,
+        subtitle: params.subtitle,
+        amount: params.amount,
+        amountNote: params.amountNote,
+        referenceCode: `${params.refPrefix}-${Date.now().toString().slice(-6)}`,
+        payload: { ...params.payload, paymentMethod: 'qris', paymentStatus: 'paid_simulasi' },
+        onAfterCreate: params.onAfterCreate,
+      });
+      return;
+    }
+    finalizeCreativeOrder(
+      { ...params.payload, paymentMethod: 'tunai', paymentStatus: 'unpaid' },
+      params.onAfterCreate
+    );
+  };
+
   const handleConfirmPurchase = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem) return;
     const pricing = resolvePromoPricing(selectedItem);
-    const created = onCreateDesignOrder({
-      kind: 'jual_desain',
-      title: selectedItem.title,
-      categoryLabel: selectedItem.category,
-      priceLabel: formatRupiah(pricing.effectivePrice),
-      numericPrice: pricing.effectivePrice,
-      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
-      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
-      formats: selectedItem.formats,
-      customerName: buyerName.trim() || 'Pembeli KamOjek',
-      contact: buyerContact.trim() || '-',
-      notes: buyerNote.trim(),
-      designItemId: selectedItem.id,
+    const currentItem = selectedItem;
+    triggerCreativeCheckout({
+      title: currentItem.title,
+      subtitle: `Jual Desain · ${currentItem.category}`,
+      amount: pricing.effectivePrice,
+      refPrefix: 'KMD',
+      payload: {
+        kind: 'jual_desain',
+        title: currentItem.title,
+        categoryLabel: currentItem.category,
+        priceLabel: formatRupiah(pricing.effectivePrice),
+        numericPrice: pricing.effectivePrice,
+        originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+        discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
+        formats: currentItem.formats,
+        customerName: buyerName.trim() || 'Pembeli KamOjek',
+        contact: buyerContact.trim() || '-',
+        notes: buyerNote.trim(),
+        designItemId: currentItem.id,
+      },
+      onAfterCreate: () => setSelectedItem(null),
     });
-    setSelectedItem(null);
-    setViewingOrderId(created.id);
-    setActiveTab('pesanan');
   };
 
   const handleOpenEbookPreview = (ebook: EbookItem) => {
@@ -277,24 +333,29 @@ export function DesignFlow({
     e.preventDefault();
     if (!buyingEbook) return;
     const pricing = resolvePromoPricing(buyingEbook);
-    const created = onCreateDesignOrder({
-      kind: 'jual_ebook',
-      title: buyingEbook.title,
-      categoryLabel: buyingEbook.category,
-      priceLabel: formatRupiah(pricing.effectivePrice),
-      numericPrice: pricing.effectivePrice,
-      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
-      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
-      formats: buyingEbook.formats,
-      pageCount: buyingEbook.pages,
-      customerName: ebookBuyerName.trim() || 'Pembeli KamOjek',
-      contact: ebookBuyerContact.trim() || '-',
-      notes: ebookBuyerNote.trim(),
-      ebookId: buyingEbook.id,
+    const currentBook = buyingEbook;
+    triggerCreativeCheckout({
+      title: currentBook.title,
+      subtitle: `Jual Ebook · ${currentBook.category}`,
+      amount: pricing.effectivePrice,
+      refPrefix: 'KME',
+      payload: {
+        kind: 'jual_ebook',
+        title: currentBook.title,
+        categoryLabel: currentBook.category,
+        priceLabel: formatRupiah(pricing.effectivePrice),
+        numericPrice: pricing.effectivePrice,
+        originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+        discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
+        formats: currentBook.formats,
+        pageCount: currentBook.pages,
+        customerName: ebookBuyerName.trim() || 'Pembeli KamOjek',
+        contact: ebookBuyerContact.trim() || '-',
+        notes: ebookBuyerNote.trim(),
+        ebookId: currentBook.id,
+      },
+      onAfterCreate: () => setBuyingEbook(null),
     });
-    setBuyingEbook(null);
-    setViewingOrderId(created.id);
-    setActiveTab('pesanan');
   };
 
   const handleOpenVideoBuy = (video: VideoItem) => {
@@ -308,24 +369,29 @@ export function DesignFlow({
     e.preventDefault();
     if (!buyingVideo) return;
     const pricing = resolvePromoPricing(buyingVideo);
-    const created = onCreateDesignOrder({
-      kind: 'jual_video',
-      title: buyingVideo.title,
-      categoryLabel: buyingVideo.category,
-      priceLabel: formatRupiah(pricing.effectivePrice),
-      numericPrice: pricing.effectivePrice,
-      originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
-      discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
-      formats: buyingVideo.formats,
-      duration: buyingVideo.duration,
-      customerName: videoBuyerName.trim() || 'Pembeli KamOjek',
-      contact: videoBuyerContact.trim() || '-',
-      notes: videoBuyerNote.trim(),
-      videoId: buyingVideo.id,
+    const currentVideo = buyingVideo;
+    triggerCreativeCheckout({
+      title: currentVideo.title,
+      subtitle: `Jual Video · ${currentVideo.category}`,
+      amount: pricing.effectivePrice,
+      refPrefix: 'KMV',
+      payload: {
+        kind: 'jual_video',
+        title: currentVideo.title,
+        categoryLabel: currentVideo.category,
+        priceLabel: formatRupiah(pricing.effectivePrice),
+        numericPrice: pricing.effectivePrice,
+        originalPrice: pricing.hasPromo ? pricing.originalPrice : undefined,
+        discountPercent: pricing.hasPromo ? pricing.discountPercent : undefined,
+        formats: currentVideo.formats,
+        duration: currentVideo.duration,
+        customerName: videoBuyerName.trim() || 'Pembeli KamOjek',
+        contact: videoBuyerContact.trim() || '-',
+        notes: videoBuyerNote.trim(),
+        videoId: currentVideo.id,
+      },
+      onAfterCreate: () => setBuyingVideo(null),
     });
-    setBuyingVideo(null);
-    setViewingOrderId(created.id);
-    setActiveTab('pesanan');
   };
 
   const handleSubmitVideoService = (e: React.FormEvent) => {
@@ -352,22 +418,30 @@ export function DesignFlow({
       return;
     }
     const pkg = selectedVideoServiceObj;
-    const created = onCreateDesignOrder({
-      kind: 'jasa_video',
+    triggerCreativeCheckout({
       title: `Jasa ${pkg.title}`,
-      categoryLabel: pkg.title,
-      priceLabel: `${formatRupiah(pkg.priceMin)} – ${formatRupiah(pkg.priceMax)}`,
-      customerName: vidCustName.trim(),
-      contact: vidContact.trim(),
-      deadline: vidDeadline,
-      notes: vidBrief.trim(),
-      serviceType: pkg.id,
+      subtitle: 'Jasa Video KamOjek',
+      amount: pkg.priceMin,
+      amountNote: 'DP / Estimasi awal simulasi',
+      refPrefix: 'KMJV',
+      payload: {
+        kind: 'jasa_video',
+        title: `Jasa ${pkg.title}`,
+        categoryLabel: pkg.title,
+        priceLabel: `${formatRupiah(pkg.priceMin)} – ${formatRupiah(pkg.priceMax)}`,
+        numericPrice: pkg.priceMin,
+        customerName: vidCustName.trim(),
+        contact: vidContact.trim(),
+        deadline: vidDeadline,
+        notes: vidBrief.trim(),
+        serviceType: pkg.id,
+      },
+      onAfterCreate: () => {
+        setVidBrief('');
+        setVidDeadline('');
+        setVidFormErrors({});
+      },
     });
-    setVidBrief('');
-    setVidDeadline('');
-    setVidFormErrors({});
-    setViewingOrderId(created.id);
-    setActiveTab('pesanan');
   };
 
   const handleSubmitCustomService = (e: React.FormEvent) => {
@@ -396,23 +470,30 @@ export function DesignFlow({
     }
 
     const pkg = selectedServiceObj;
-    const created = onCreateDesignOrder({
-      kind: 'jasa_desain',
+    triggerCreativeCheckout({
       title: `Jasa ${pkg.title}`,
-      categoryLabel: pkg.title,
-      priceLabel: `${formatRupiah(pkg.priceMin)} – ${formatRupiah(pkg.priceMax)}`,
-      customerName: customerName.trim(),
-      contact: contact.trim(),
-      deadline,
-      notes: brief.trim(),
-      serviceType: pkg.id,
+      subtitle: 'Jasa Desain KamOjek',
+      amount: pkg.priceMin,
+      amountNote: 'DP / Estimasi awal simulasi',
+      refPrefix: 'KMJ',
+      payload: {
+        kind: 'jasa_desain',
+        title: `Jasa ${pkg.title}`,
+        categoryLabel: pkg.title,
+        priceLabel: `${formatRupiah(pkg.priceMin)} – ${formatRupiah(pkg.priceMax)}`,
+        numericPrice: pkg.priceMin,
+        customerName: customerName.trim(),
+        contact: contact.trim(),
+        deadline,
+        notes: brief.trim(),
+        serviceType: pkg.id,
+      },
+      onAfterCreate: () => {
+        setBrief('');
+        setDeadline('');
+        setFormErrors({});
+      },
     });
-
-    setBrief('');
-    setDeadline('');
-    setFormErrors({});
-    setViewingOrderId(created.id);
-    setActiveTab('pesanan');
   };
 
   return (
@@ -785,18 +866,44 @@ export function DesignFlow({
                 </div>
 
                 {/* Selected package summary line */}
-                <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                  <span className="text-white/60">Estimasi biaya (contoh)</span>
-                  <span className="font-extrabold text-white tabular-nums">
-                    {formatRupiah(selectedServiceObj.priceMin)} – {formatRupiah(selectedServiceObj.priceMax)}
-                  </span>
+                <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-white/60">Estimasi biaya (contoh)</span>
+                    <span className="font-extrabold text-white tabular-nums">
+                      {formatRupiah(selectedServiceObj.priceMin)} – {formatRupiah(selectedServiceObj.priceMax)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreativePaymentMethod('qris')}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                        creativePaymentMethod === 'qris'
+                          ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                          : 'bg-[#262626] border-white/[0.08] text-white/75'
+                      }`}
+                    >
+                      QRIS (Simulasi)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreativePaymentMethod('tunai')}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                        creativePaymentMethod === 'tunai'
+                          ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                          : 'bg-[#262626] border-white/[0.08] text-white/75'
+                      }`}
+                    >
+                      Tunai / Manual
+                    </button>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[15px] transition-colors active:scale-[0.99]"
                 >
-                  Kirim Pesanan
+                  {creativePaymentMethod === 'qris' ? 'Bayar QRIS (Simulasi) & Kirim' : 'Kirim Pesanan'}
                 </button>
               </form>
             </section>
@@ -1178,19 +1285,45 @@ export function DesignFlow({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                  <span className="text-white/60">Estimasi biaya promo (contoh)</span>
-                  <span className="font-extrabold text-[#FF6B74] tabular-nums">
-                    {formatRupiah(selectedVideoServiceObj.priceMin)} –{' '}
-                    {formatRupiah(selectedVideoServiceObj.priceMax)}
-                  </span>
+                <div className="pt-2 border-t border-white/[0.07] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-white/60">Estimasi biaya promo (contoh)</span>
+                    <span className="font-extrabold text-[#FF6B74] tabular-nums">
+                      {formatRupiah(selectedVideoServiceObj.priceMin)} –{' '}
+                      {formatRupiah(selectedVideoServiceObj.priceMax)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreativePaymentMethod('qris')}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                        creativePaymentMethod === 'qris'
+                          ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                          : 'bg-[#262626] border-white/[0.08] text-white/75'
+                      }`}
+                    >
+                      QRIS (Simulasi)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreativePaymentMethod('tunai')}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                        creativePaymentMethod === 'tunai'
+                          ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                          : 'bg-[#262626] border-white/[0.08] text-white/75'
+                      }`}
+                    >
+                      Tunai / Manual
+                    </button>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
                   className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[15px] transition-colors active:scale-[0.99]"
                 >
-                  Kirim Pesanan
+                  {creativePaymentMethod === 'qris' ? 'Bayar QRIS (Simulasi) & Kirim' : 'Kirim Pesanan'}
                 </button>
               </form>
             </section>
@@ -1273,9 +1406,11 @@ export function DesignFlow({
 
                       <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs gap-2">
                         <span className="text-white/50 truncate">
-                          {order.deadline
-                            ? `Deadline: ${order.deadline}`
-                            : order.formats?.join(' · ') || 'Simulasi lokal'}
+                          {order.paymentStatus === 'paid_simulasi'
+                            ? 'QRIS · Lunas (Simulasi)'
+                            : order.deadline
+                              ? `Deadline: ${order.deadline}`
+                              : order.formats?.join(' · ') || 'Simulasi lokal'}
                         </span>
                         <span className="font-extrabold text-white tabular-nums shrink-0">
                           {order.priceLabel}
@@ -1395,6 +1530,31 @@ export function DesignFlow({
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('qris')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'qris'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  QRIS (Simulasi)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('tunai')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'tunai'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  Tunai / Manual
+                </button>
+              </div>
+
               <div className="rounded-xl bg-[#2A1719] border border-[#E51E2B]/40 p-3 text-xs text-white/80 leading-relaxed">
                 <strong className="text-white">Simulasi / Contoh:</strong> Pembayaran dan pengiriman file desain belum terhubung ke backend nyata. Pesanan akan disimpan secara lokal di perangkat Anda.
               </div>
@@ -1411,7 +1571,7 @@ export function DesignFlow({
                   type="submit"
                   className="flex-1 min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
                 >
-                  Buat Pesanan Simulasi
+                  {creativePaymentMethod === 'qris' ? 'Bayar QRIS (Simulasi)' : 'Buat Pesanan Simulasi'}
                 </button>
               </div>
             </form>
@@ -1523,6 +1683,16 @@ export function DesignFlow({
                       {viewingOrder.priceLabel}
                     </span>
                   </div>
+                </div>
+                <div className="flex items-center justify-between px-4 py-3 gap-3">
+                  <span className="text-white/55">Pembayaran</span>
+                  <span className="font-semibold text-white">
+                    {viewingOrder.paymentStatus === 'paid_simulasi'
+                      ? 'QRIS · Lunas (Simulasi)'
+                      : viewingOrder.paymentMethod === 'qris'
+                        ? 'QRIS (Simulasi)'
+                        : 'Tunai / Manual (Simulasi)'}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between px-4 py-3 gap-3">
                   <span className="text-white/55">Pemesan</span>
@@ -1840,6 +2010,31 @@ export function DesignFlow({
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('qris')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'qris'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  QRIS (Simulasi)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('tunai')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'tunai'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  Tunai / Manual
+                </button>
+              </div>
+
               <div className="rounded-xl bg-[#2A1719] border border-[#E51E2B]/40 p-3 text-xs text-white/80 leading-relaxed">
                 <strong className="text-white">Simulasi / Contoh:</strong> Pembayaran dan pengiriman file ebook belum terhubung ke backend atau gerbang pembayaran nyata. Pesanan hanya disimpan secara lokal di perangkat Anda.
               </div>
@@ -1856,7 +2051,7 @@ export function DesignFlow({
                   type="submit"
                   className="flex-1 min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
                 >
-                  Buat Pesanan Simulasi
+                  {creativePaymentMethod === 'qris' ? 'Bayar QRIS (Simulasi)' : 'Buat Pesanan Simulasi'}
                 </button>
               </div>
             </form>
@@ -1986,6 +2181,31 @@ export function DesignFlow({
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('qris')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'qris'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  QRIS (Simulasi)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreativePaymentMethod('tunai')}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold transition-colors ${
+                    creativePaymentMethod === 'tunai'
+                      ? 'bg-[#2E1417] border-[#E51E2B] text-white'
+                      : 'bg-[#262626] border-white/[0.08] text-white/75'
+                  }`}
+                >
+                  Tunai / Manual
+                </button>
+              </div>
+
               <div className="rounded-xl bg-[#2A1719] border border-[#E51E2B]/40 p-3 text-xs text-white/80 leading-relaxed">
                 <strong className="text-white">Simulasi / Contoh:</strong> Pembayaran dan pengiriman file video belum terhubung ke backend nyata. Pesanan disimpan lokal dengan kode <strong className="text-white">KMV-...</strong>.
               </div>
@@ -2002,13 +2222,44 @@ export function DesignFlow({
                   type="submit"
                   className="flex-1 min-h-[50px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
                 >
-                  Buat Pesanan Simulasi
+                  {creativePaymentMethod === 'qris' ? 'Bayar QRIS (Simulasi)' : 'Buat Pesanan Simulasi'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* SIMULASI BAYAR QRIS (DESAIN / EBOOK / VIDEO / JASA) */}
+      <QrisPaymentModal
+        open={Boolean(pendingQrisCheckout)}
+        title={pendingQrisCheckout?.title || 'KamOjek Desain'}
+        subtitle={pendingQrisCheckout?.subtitle}
+        amount={pendingQrisCheckout?.amount || 0}
+        amountNote={pendingQrisCheckout?.amountNote}
+        referenceCode={pendingQrisCheckout?.referenceCode || 'KMD-SIM'}
+        allowSwitchToCash
+        cashButtonLabel="Ganti ke Tunai"
+        onConfirmPaid={() => {
+          if (!pendingQrisCheckout) return;
+          const current = pendingQrisCheckout;
+          setPendingQrisCheckout(null);
+          finalizeCreativeOrder(current.payload, current.onAfterCreate);
+          onTriggerToast('QRIS Simulasi berhasil', `${current.title} ditandai lunas (simulasi).`);
+        }}
+        onSwitchToCash={() => {
+          if (!pendingQrisCheckout) return;
+          const current = pendingQrisCheckout;
+          setPendingQrisCheckout(null);
+          setCreativePaymentMethod('tunai');
+          finalizeCreativeOrder(
+            { ...current.payload, paymentMethod: 'tunai', paymentStatus: 'unpaid' },
+            current.onAfterCreate
+          );
+          onTriggerToast('Beralih ke Tunai', `${current.title} dicatat dengan metode Tunai.`);
+        }}
+        onCancel={() => setPendingQrisCheckout(null)}
+      />
     </div>
   );
 }
