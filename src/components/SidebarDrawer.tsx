@@ -7,7 +7,6 @@ import {
   Truck,
   Bell,
   ShieldCheck,
-  Shield,
   Settings,
   Sliders,
   MessageSquare,
@@ -36,7 +35,6 @@ interface SidebarDrawerProps {
   onOpenCourier: () => void;
   onOpenFood: () => void;
   onOpenDesign: () => void;
-  onOpenAdmin: () => void;
   onOpenCityPicker: () => void;
   onOpenPage: (page: SidebarPage) => void;
 }
@@ -54,7 +52,6 @@ export function SidebarDrawer({
   onOpenCourier,
   onOpenFood,
   onOpenDesign,
-  onOpenAdmin,
   onOpenCityPicker,
   onOpenPage,
 }: SidebarDrawerProps) {
@@ -172,15 +169,6 @@ export function SidebarDrawer({
       icon: <MessageSquare className="w-5 h-5" />,
       onClick: () => {
         onOpenPage('dukungan');
-        onClose();
-      },
-    },
-    {
-      label: 'Admin',
-      icon: <Shield className="w-5 h-5 text-[#E51E2B]" />,
-      meta: 'Simulasi',
-      onClick: () => {
-        onOpenAdmin();
         onClose();
       },
     },

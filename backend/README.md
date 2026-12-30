@@ -99,7 +99,17 @@ Catatan: bila `DATABASE_URL` kosong di mode **development**, `npm run server:dev
 
 ---
 
-## 6. Yang Masih Butuh Akun / Keputusan Bos Sebelum Go-Live
+## 6. Akses Panel Admin Terpisah (`#/admin`)
+Panel Admin **disembunyikan sepenuhnya dari UI customer** — tidak ada tombol, link, atau menu Admin di beranda, sidebar, riwayat, Food, maupun Desain & Ebook.
+
+- **Alamat akses admin:** buka URL aplikasi dengan hash route `#/admin` (contoh: `https://domain-anda.com/#/admin` atau `http://localhost:3000/#/admin`). Path `/admin` juga didukung bila server/host mengarahkan SPA ke `index.html`.
+- **Mode Simulasi (saat `VITE_API_URL` kosong):** layar `#/admin` menampilkan login simulasi berlabel jelas *"Simulasi / Contoh — belum terhubung backend/auth nyata"* tanpa password/PIN hardcoded.
+- **Mode Backend Nyata (saat `VITE_API_URL` diisi):** layar `#/admin` menampilkan form Email + Password yang memanggil `POST /api/auth/login` dan **hanya mengizinkan akun dengan `role = 'admin'`**. Token JWT disimpan strictly di memori JS (tidak di `localStorage`).
+- **Keluar:** menekan tombol **Keluar** di dashboard akan menghapus sesi admin, membersihkan route `#/admin`, dan mengembalikan tampilan ke beranda customer yang bersih tanpa tombol Admin.
+
+---
+
+## 7. Yang Masih Butuh Akun / Keputusan Bos Sebelum Go-Live
 1. **Database hosted** (Supabase / Neon / PostgreSQL server).
 2. **Hosting API Node.js** (Railway / Render / Fly.io / VPS / Cloud Run) + domain/HTTPS.
 3. **Payment gateway** (Midtrans / Xendit) untuk pembayaran QRIS/transfer otomatis (tabel `payments` sudah siap tanpa menyimpan data kartu).

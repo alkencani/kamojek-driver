@@ -1099,7 +1099,7 @@ export function DesignFlow({
               </div>
 
               <p className="text-[11px] text-white/50 leading-relaxed">
-                Catatan: Pembayaran, konfirmasi admin, dan pengiriman file belum terhubung backend nyata. Status dapat dimajukan untuk keperluan simulasi/demo.
+                Catatan: Pembayaran, konfirmasi pesanan, dan pengiriman file belum terhubung backend nyata. Status dapat dimajukan untuk keperluan simulasi/demo.
               </p>
 
               {/* Actions */}

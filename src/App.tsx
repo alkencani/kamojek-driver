@@ -18,7 +18,6 @@ import {
   Star,
   Pencil,
   ShieldCheck,
-  Shield,
   Sun,
   Moon,
 } from 'lucide-react';
@@ -91,7 +90,7 @@ import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
-import { getAuthToken, isBackendConfigured, kamojekApi } from './lib/api';
+import { getAuthToken, isBackendConfigured, kamojekApi, setAuthToken } from './lib/api';
 import { useTheme } from './hooks/useTheme';
 
 const DEFAULT_USER: UserProfile = {
@@ -163,6 +162,33 @@ const STORAGE_KEYS = {
   foodServiceFee: 'kamoj_v3_food_service_fee',
 };
 
+function isAdminRouteLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return (
+    hash === '#/admin' ||
+    hash.startsWith('#/admin/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/')
+  );
+}
+
+function clearAdminRouteLocation(): void {
+  if (typeof window === 'undefined') return;
+  const cleanHash = window.location.hash.toLowerCase().startsWith('#/admin')
+    ? ''
+    : window.location.hash;
+  const cleanPath =
+    window.location.pathname.toLowerCase() === '/admin' ||
+    window.location.pathname.toLowerCase().startsWith('/admin/')
+      ? '/'
+      : window.location.pathname;
+  if (cleanHash !== window.location.hash || cleanPath !== window.location.pathname) {
+    window.history.replaceState(null, '', `${cleanPath}${window.location.search}${cleanHash}`);
+  }
+}
+
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<UserProfile>(() => loadStorage(STORAGE_KEYS.user, DEFAULT_USER));
@@ -207,7 +233,9 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !user.onboardingDone);
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('welcome');
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
-  const [stage, setStage] = useState<BookingStage>('home');
+  const [stage, setStage] = useState<BookingStage>(() =>
+    isAdminRouteLocation() ? 'admin' : 'home'
+  );
   const [routeFocusField, setRouteFocusField] = useState<'pickup' | 'destination'>('destination');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [secondaryPage, setSecondaryPage] = useState<SidebarPage | null>(null);
@@ -258,9 +286,10 @@ export default function App() {
     'jual' | 'jasa' | 'ebook' | 'pesanan'
   >('jual');
 
-  // Admin & shared editable catalog state (localStorage simulation)
+  // Admin & shared editable catalog state
+  // When backend API is configured, always require fresh server login (role = 'admin', JWT in memory only)
   const [adminLoggedIn, setAdminLoggedIn] = useState<boolean>(() =>
-    loadStorage(STORAGE_KEYS.adminLoggedIn, false)
+    isBackendConfigured() ? false : loadStorage(STORAGE_KEYS.adminLoggedIn, false)
   );
   const [adminName, setAdminName] = useState<string>(() =>
     loadStorage(STORAGE_KEYS.adminName, 'Admin KamOj')
@@ -302,7 +331,11 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.foodOrders, foodOrders), [foodOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.activeFoodOrderId, activeFoodOrderId), [activeFoodOrderId]);
   useEffect(() => saveStorage(STORAGE_KEYS.designOrders, designOrders), [designOrders]);
-  useEffect(() => saveStorage(STORAGE_KEYS.adminLoggedIn, adminLoggedIn), [adminLoggedIn]);
+  useEffect(() => {
+    if (!isBackendConfigured()) {
+      saveStorage(STORAGE_KEYS.adminLoggedIn, adminLoggedIn);
+    }
+  }, [adminLoggedIn]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminName, adminName), [adminName]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminSeedOrders, adminSeedOrders), [adminSeedOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminDrivers, adminDrivers), [adminDrivers]);
@@ -312,9 +345,29 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.ebookCatalog, ebookCatalog), [ebookCatalog]);
   useEffect(() => saveStorage(STORAGE_KEYS.foodServiceFee, foodServiceFee), [foodServiceFee]);
 
+  // Listen for separate hidden Admin route (#/admin or /admin)
+  useEffect(() => {
+    const syncAdminRoute = () => {
+      if (isAdminRouteLocation()) {
+        setSidebarOpen(false);
+        setSecondaryPage(null);
+        setCityPickerOpen(false);
+        setStage('admin');
+      } else {
+        setStage((curr) => (curr === 'admin' ? 'home' : curr));
+      }
+    };
+    window.addEventListener('hashchange', syncAdminRoute);
+    window.addEventListener('popstate', syncAdminRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncAdminRoute);
+      window.removeEventListener('popstate', syncAdminRoute);
+    };
+  }, []);
+
   // Auto-detect GPS when returning user opens app without a selected city
   useEffect(() => {
-    if (showOnboarding || citySelected) return;
+    if (stage === 'admin' || showOnboarding || citySelected) return;
     if (!navigator.geolocation) {
       setCityPickerOpen(true);
       return;
@@ -1179,15 +1232,15 @@ export default function App() {
         </div>
       ) : null}
 
-      {/* Clear Theme Toggle & Admin Entry Buttons (top-right, home only) */}
+      {/* Clear Theme Toggle Button (top-right, home only — clean customer header) */}
       {stage === 'home' && (
-        <div className="fixed top-4 right-4 z-[600] flex items-center gap-2">
+        <div className="fixed top-4 right-4 z-[600] flex items-center">
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
             title={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
-            className="h-10 px-3 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
+            className="h-10 px-3.5 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
           >
             {theme === 'dark' ? (
               <Sun className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
@@ -1195,16 +1248,6 @@ export default function App() {
               <Moon className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
             )}
             <span className="hidden sm:inline">{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStage('admin')}
-            aria-label="Buka Admin Dashboard (Simulasi)"
-            className="h-10 px-3.5 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
-          >
-            <Shield className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
-            <span>Admin</span>
           </button>
         </div>
       )}
@@ -1816,14 +1859,24 @@ export default function App() {
           onAdminLogin={(name) => {
             setAdminName(name);
             setAdminLoggedIn(true);
-            pushToast('Masuk Admin (Simulasi)', 'Data disimpan lokal di perangkat Anda.');
+            pushToast(
+              isBackendConfigured() ? 'Login Admin berhasil' : 'Masuk Admin (Simulasi)',
+              isBackendConfigured()
+                ? 'Sesi admin aktif terverifikasi dari backend.'
+                : 'Data disimpan lokal di perangkat Anda.'
+            );
           }}
           onAdminLogout={() => {
+            setAuthToken(null);
             setAdminLoggedIn(false);
+            clearAdminRouteLocation();
             setStage('home');
             pushToast('Keluar dari Admin');
           }}
-          onExitToApp={() => setStage('home')}
+          onExitToApp={() => {
+            clearAdminRouteLocation();
+            setStage('home');
+          }}
           rideOrders={orders}
           foodOrders={foodOrders}
           designOrders={designOrders}
@@ -2064,7 +2117,6 @@ export default function App() {
         }}
         onOpenFood={() => setStage('food')}
         onOpenDesign={() => handleOpenDesign('jual')}
-        onOpenAdmin={() => setStage('admin')}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onOpenPage={(p) => setSecondaryPage(p)}
       />
@@ -2137,7 +2189,7 @@ export default function App() {
       )}
 
       {/* MANUAL CITY / REGION PICKER MODAL */}
-      {cityPickerOpen && (
+      {cityPickerOpen && stage !== 'admin' && (
         <CityPickerModal
           activeRegionId={activeRegionId}
           activeCityLabel={activeCityLabel}
@@ -2149,7 +2201,7 @@ export default function App() {
       )}
 
       {/* ONBOARDING & AUTH OVERLAY */}
-      {showOnboarding && (
+      {showOnboarding && stage !== 'admin' && (
         <OnboardingFlow
           initialStep={onboardingStep}
           user={user}

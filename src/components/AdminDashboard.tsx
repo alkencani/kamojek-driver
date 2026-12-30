@@ -56,6 +56,7 @@ import {
   PromoFormModal,
   ServiceFormModal,
 } from './AdminModals';
+import { isBackendConfigured, kamojekApi, setAuthToken } from '../lib/api';
 
 interface AdminDashboardProps {
   adminLoggedIn: boolean;
@@ -178,8 +179,12 @@ export function AdminDashboard({
   theme = 'dark',
   onToggleTheme,
 }: AdminDashboardProps) {
+  const backendEnabled = isBackendConfigured();
   const [loginName, setLoginName] = useState(adminName || 'Admin KamOj');
-  const [loginEmail, setLoginEmail] = useState('admin@kamojek.contoh');
+  const [loginEmail, setLoginEmail] = useState(backendEnabled ? '' : 'admin@kamojek.contoh');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<AdminTab>('ringkasan');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -379,7 +384,36 @@ export function AdminDashboard({
     }));
   };
 
-  // SIMULATED LOGIN SCREEN (no hardcoded password/PIN, explicit disclaimer)
+  const handleBackendAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const trimmedEmail = loginEmail.trim();
+    if (!trimmedEmail || !loginPassword) {
+      setLoginError('Masukkan email dan password admin.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      const res = await kamojekApi.login(trimmedEmail, loginPassword);
+      if (res.user.role !== 'admin') {
+        setAuthToken(null);
+        setLoginError('Akses ditolak: akun ini tidak memiliki role admin.');
+        return;
+      }
+      setAuthToken(res.token);
+      setLoginPassword('');
+      onAdminLogin(res.user.full_name || res.user.email || 'Admin KamOjek');
+    } catch (err) {
+      setAuthToken(null);
+      setLoginError(
+        err instanceof Error ? err.message : 'Login gagal. Periksa koneksi backend dan kredensial.'
+      );
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  // SEPARATE ADMIN LOGIN SCREEN (backend role-checked when configured, otherwise explicit simulation)
   if (!adminLoggedIn) {
     return (
       <div className="fixed inset-0 z-[1100] bg-[#111111] text-white flex flex-col items-center justify-center p-5 overflow-y-auto animate-fade-in">
@@ -413,64 +447,131 @@ export function AdminDashboard({
             </div>
           </div>
 
-          <div className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5">
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[#FF6B74]">
-                Panel Pengelola · Mode Simulasi
-              </div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-white">
-                Login Admin KamOjek
-              </h1>
-              <p className="text-xs text-white/60 leading-relaxed">
-                Masuk ke dashboard lokal untuk mencoba pengelolaan order, driver, katalog Desain, Jasa, Ebook, tarif, dan promo.
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/40 p-3.5 flex items-start gap-2.5 text-xs text-white/85 leading-relaxed">
-              <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
-              <p>
-                <strong className="text-white">Simulasi / Contoh — belum terhubung backend/auth nyata.</strong>{' '}
-                Tidak ada verifikasi password di layar ini. Autentikasi admin nyata wajib menggunakan backend dan pengecekan role admin.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="adm-login-name" className="block text-xs font-semibold text-white/75 mb-1">
-                  Nama admin (contoh)
-                </label>
-                <input
-                  id="adm-login-name"
-                  type="text"
-                  value={loginName}
-                  onChange={(e) => setLoginName(e.target.value)}
-                  placeholder="Admin KamOj"
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                />
-              </div>
-              <div>
-                <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
-                  Email admin (contoh, tidak divalidasi server)
-                </label>
-                <input
-                  id="adm-login-email"
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@kamojek.contoh"
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onAdminLogin(loginName.trim() || 'Admin KamOj')}
-              className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
+          {backendEnabled ? (
+            <form
+              onSubmit={handleBackendAdminSubmit}
+              className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5"
             >
-              Masuk sebagai Admin (Simulasi)
-            </button>
-          </div>
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[#FF6B74]">
+                  Panel Pengelola · Autentikasi Backend
+                </div>
+                <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                  Login Admin KamOjek
+                </h1>
+                <p className="text-xs text-white/60 leading-relaxed">
+                  Hanya akun dengan peran <strong className="text-white">admin</strong> dari API backend yang diizinkan masuk. Token sesi disimpan sementara di memori.
+                </p>
+              </div>
+
+              {loginError && (
+                <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/50 p-3.5 flex items-start gap-2.5 text-xs text-[#FCA5A5] leading-relaxed">
+                  <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
+                    Email admin
+                  </label>
+                  <input
+                    id="adm-login-email"
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@domain-anda.com"
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-login-password" className="block text-xs font-semibold text-white/75 mb-1">
+                    Password
+                  </label>
+                  <input
+                    id="adm-login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Masukkan password admin"
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loginBusy}
+                className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] disabled:opacity-60 text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
+              >
+                {loginBusy ? 'Memverifikasi...' : 'Masuk ke Dashboard Admin'}
+              </button>
+            </form>
+          ) : (
+            <div className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[#FF6B74]">
+                  Panel Pengelola · Mode Simulasi
+                </div>
+                <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                  Login Admin KamOjek
+                </h1>
+                <p className="text-xs text-white/60 leading-relaxed">
+                  Masuk ke dashboard lokal untuk mencoba pengelolaan order, driver, katalog Desain, Jasa, Ebook, tarif, dan promo.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/40 p-3.5 flex items-start gap-2.5 text-xs text-white/85 leading-relaxed">
+                <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
+                <p>
+                  <strong className="text-white">Simulasi / Contoh — belum terhubung backend/auth nyata.</strong>{' '}
+                  Tidak ada verifikasi password di layar ini. Autentikasi admin nyata wajib menggunakan backend dan pengecekan role admin.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="adm-login-name" className="block text-xs font-semibold text-white/75 mb-1">
+                    Nama admin (contoh)
+                  </label>
+                  <input
+                    id="adm-login-name"
+                    type="text"
+                    value={loginName}
+                    onChange={(e) => setLoginName(e.target.value)}
+                    placeholder="Admin KamOj"
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
+                    Email admin (contoh, tidak divalidasi server)
+                  </label>
+                  <input
+                    id="adm-login-email"
+                    type="email"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@kamojek.contoh"
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onAdminLogin(loginName.trim() || 'Admin KamOj')}
+                className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
+              >
+                Masuk sebagai Admin (Simulasi)
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -682,11 +783,19 @@ export function AdminDashboard({
         {/* SCROLLABLE BODY */}
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
           <div className="max-w-6xl mx-auto space-y-5">
-            {/* GLOBAL SIMULATION NOTICE */}
+            {/* GLOBAL SIMULATION / BACKEND NOTICE */}
             <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-3.5 flex items-start gap-2.5 text-xs text-white/70 leading-relaxed">
               <Info className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
               <p>
-                <strong className="text-white">Simulasi lokal (data contoh).</strong> Seluruh perubahan disimpan di browser (`localStorage`), belum terhubung database, pembayaran, atau backend nyata. Auth admin nyata wajib memakai server + role admin.
+                {backendEnabled ? (
+                  <>
+                    <strong className="text-white">Sesi Admin terverifikasi backend.</strong> Data tabel operasional di bawah masih memakai pratinjau lokal sampai endpoint sinkronisasi admin disambungkan penuh.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-white">Simulasi lokal (data contoh).</strong> Seluruh perubahan disimpan di browser (`localStorage`), belum terhubung database, pembayaran, atau backend nyata. Auth admin nyata wajib memakai server + role admin.
+                  </>
+                )}
               </p>
             </div>
 
