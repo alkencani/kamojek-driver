@@ -498,4 +498,26 @@ export type BookingStage =
   | 'active_trip'
   | 'food'
   | 'desain'
+  | 'driver'
   | 'admin';
+
+export type DriverTripStep = 'menuju_jemput' | 'tiba_di_jemput' | 'menuju_tujuan' | 'selesai';
+
+export interface SimulatedDriverOrder {
+  id: string;
+  createdAt: string;
+  service: 'motor' | 'mobil' | 'kurir';
+  vehicleName: string;
+  customerName: string;
+  pickup: Place;
+  destination: Place;
+  distanceKm: number;
+  fareOffered: number;
+  paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  notes?: string;
+  status: 'menunggu' | 'diterima' | 'ditolak' | 'selesai';
+  tripStep?: DriverTripStep;
+  completedAt?: string;
+  isSample: true;
+}

@@ -104,6 +104,7 @@ import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
+import { DriverDashboard } from './components/DriverDashboard';
 import { UserLoginModal } from './components/UserLoginModal';
 import { QrisPaymentModal } from './components/QrisPaymentModal';
 import { RideRatingModal } from './components/RideRatingModal';
@@ -229,6 +230,33 @@ function clearAdminRouteLocation(): void {
   }
 }
 
+function isDriverRouteLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return (
+    hash === '#/driver' ||
+    hash.startsWith('#/driver/') ||
+    pathname === '/driver' ||
+    pathname.startsWith('/driver/')
+  );
+}
+
+function clearDriverRouteLocation(): void {
+  if (typeof window === 'undefined') return;
+  const cleanHash = window.location.hash.toLowerCase().startsWith('#/driver')
+    ? ''
+    : window.location.hash;
+  const cleanPath =
+    window.location.pathname.toLowerCase() === '/driver' ||
+    window.location.pathname.toLowerCase().startsWith('/driver/')
+      ? '/'
+      : window.location.pathname;
+  if (cleanHash !== window.location.hash || cleanPath !== window.location.pathname) {
+    window.history.replaceState(null, '', `${cleanPath}${window.location.search}${cleanHash}`);
+  }
+}
+
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<UserProfile>(() => loadStorage(STORAGE_KEYS.user, DEFAULT_USER));
@@ -290,7 +318,7 @@ export default function App() {
   const [userLoginOpen, setUserLoginOpen] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [stage, setStage] = useState<BookingStage>(() =>
-    isAdminRouteLocation() ? 'admin' : 'home'
+    isAdminRouteLocation() ? 'admin' : isDriverRouteLocation() ? 'driver' : 'home'
   );
   const [routeFocusField, setRouteFocusField] = useState<'pickup' | 'destination'>('destination');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -483,29 +511,34 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.foodServiceFee, foodServiceFee), [foodServiceFee]);
   useEffect(() => saveStorage(STORAGE_KEYS.fareBidStep, fareBidStep), [fareBidStep]);
 
-  // Listen for separate hidden Admin route (#/admin or /admin)
+  // Listen for separate Admin (#/admin) and Driver (#/driver) routes
   useEffect(() => {
-    const syncAdminRoute = () => {
+    const syncSpecialRoutes = () => {
       if (isAdminRouteLocation()) {
         setSidebarOpen(false);
         setSecondaryPage(null);
         setCityPickerOpen(false);
         setStage('admin');
+      } else if (isDriverRouteLocation()) {
+        setSidebarOpen(false);
+        setSecondaryPage(null);
+        setCityPickerOpen(false);
+        setStage('driver');
       } else {
-        setStage((curr) => (curr === 'admin' ? 'home' : curr));
+        setStage((curr) => (curr === 'admin' || curr === 'driver' ? 'home' : curr));
       }
     };
-    window.addEventListener('hashchange', syncAdminRoute);
-    window.addEventListener('popstate', syncAdminRoute);
+    window.addEventListener('hashchange', syncSpecialRoutes);
+    window.addEventListener('popstate', syncSpecialRoutes);
     return () => {
-      window.removeEventListener('hashchange', syncAdminRoute);
-      window.removeEventListener('popstate', syncAdminRoute);
+      window.removeEventListener('hashchange', syncSpecialRoutes);
+      window.removeEventListener('popstate', syncSpecialRoutes);
     };
   }, []);
 
   // Auto-detect GPS on mount when user enabled auto-location OR has not selected a city yet
   useEffect(() => {
-    if (stage === 'admin' || showOnboarding) return;
+    if (stage === 'admin' || stage === 'driver' || showOnboarding) return;
     if (!autoLocationEnabled && citySelected) return;
     if (!navigator.geolocation) {
       if (!citySelected) setCityPickerOpen(true);
@@ -2907,6 +2940,99 @@ export default function App() {
         />
       )}
 
+      {/* HALAMAN DRIVER SIMULASI TERPISAH (#/driver atau Mode Driver Sidebar) */}
+      {stage === 'driver' && (
+        <DriverDashboard
+          online={driverOnline}
+          onToggleOnline={() => {
+            unlockNotificationAudio().catch(() => {});
+            setDriverOnline((v) => {
+              const next = !v;
+              pushToast(
+                next ? 'Mode Driver Simulasi: Online' : 'Mode Driver Simulasi: Offline',
+                next
+                  ? 'Order simulasi akan masuk otomatis saat Anda Online.'
+                  : 'Status driver dimatikan.'
+              );
+              return next;
+            });
+          }}
+          activeCityLabel={activeCityLabel}
+          activeRegion={activeRegion || null}
+          drivers={adminDrivers}
+          reviews={driverReviews}
+          customerRideOrders={orders}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onExitToCustomer={() => {
+            clearDriverRouteLocation();
+            setStage('home');
+          }}
+          onNotify={(title, body, opts) => {
+            pushAppNotification(title, body, {
+              orderId: opts?.orderId,
+              orderType: 'ride',
+              serviceLabel: opts?.serviceLabel || 'Mode Driver',
+              statusLabel: opts?.statusLabel || 'Simulasi',
+              isSample: true,
+            });
+          }}
+          onAcceptCustomerOrder={(orderId, driver) => {
+            const target = orders.find((o) => o.id === orderId);
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === orderId
+                  ? {
+                      ...o,
+                      status: 'menuju_jemput',
+                      driverName: driver.name,
+                      driverVehicle: driver.vehicle,
+                      driverPlate: driver.plate,
+                      driverRating: driver.ratingOverride ?? driver.rating,
+                    }
+                  : o
+              )
+            );
+            pushAppNotification(
+              'Order customer diterima (Simulasi Driver)',
+              `${driver.name} (${driver.plate}) menuju titik jemput.`,
+              {
+                orderId,
+                orderType: 'ride',
+                serviceLabel: target?.vehicleName || 'Motor',
+                statusLabel: 'Menuju jemput',
+                isSample: true,
+              }
+            );
+          }}
+          onCompleteCustomerOrder={(orderId) => {
+            const target = orders.find((o) => o.id === orderId);
+            setOrders((prev) =>
+              prev.map((o) => (o.id === orderId ? { ...o, status: 'selesai' } : o))
+            );
+            pushAppNotification(
+              'Trip selesai (Simulasi Driver)',
+              'Pendapatan & ulasan simulasi diperbarui.',
+              {
+                orderId,
+                orderType: 'ride',
+                serviceLabel: target?.vehicleName || 'Motor',
+                statusLabel: 'Selesai',
+                isSample: true,
+              }
+            );
+          }}
+          onAddSimulatedReview={(rev) => {
+            setDriverReviews((prev) => [rev, ...prev]);
+          }}
+          onUpdateDriverStatus={(driverId, status) => {
+            setAdminDrivers((prev) =>
+              prev.map((d) => (d.id === driverId ? { ...d, status } : d))
+            );
+          }}
+        />
+      )}
+
       {/* COURIER DETAILS SHEET */}
       {stage === 'courier_details' && (
         <CourierDetailsSheet
@@ -3079,6 +3205,15 @@ export default function App() {
         onOpenDesign={() => handleOpenDesign('jual')}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onOpenPage={(p) => setSecondaryPage(p)}
+        onOpenDriverMode={() => {
+          unlockNotificationAudio().catch(() => {});
+          if (typeof window !== 'undefined' && !isDriverRouteLocation()) {
+            window.location.hash = '#/driver';
+          }
+          setSecondaryPage(null);
+          setSidebarOpen(false);
+          setStage('driver');
+        }}
         onOpenLogin={() => setUserLoginOpen(true)}
         onLogout={handleUserLogout}
       />
@@ -3264,7 +3399,7 @@ export default function App() {
       />
 
       {/* MANUAL CITY / REGION PICKER MODAL */}
-      {cityPickerOpen && stage !== 'admin' && (
+      {cityPickerOpen && stage !== 'admin' && stage !== 'driver' && (
         <CityPickerModal
           activeRegionId={activeRegionId}
           activeCityLabel={activeCityLabel}
@@ -3279,7 +3414,7 @@ export default function App() {
       )}
 
       {/* USER SIMULATION LOGIN MODAL (after Logout or tapping Masuk in guest sidebar) */}
-      {userLoginOpen && stage !== 'admin' && !showOnboarding && (
+      {userLoginOpen && stage !== 'admin' && stage !== 'driver' && !showOnboarding && (
         <UserLoginModal
           open={userLoginOpen}
           onCloseToGuest={() => setUserLoginOpen(false)}
@@ -3288,7 +3423,7 @@ export default function App() {
       )}
 
       {/* ONBOARDING & AUTH OVERLAY */}
-      {showOnboarding && stage !== 'admin' && (
+      {showOnboarding && stage !== 'admin' && stage !== 'driver' && (
         <OnboardingFlow
           initialStep={onboardingStep}
           user={user}

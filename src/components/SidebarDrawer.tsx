@@ -37,6 +37,7 @@ interface SidebarDrawerProps {
   onOpenDesign: () => void;
   onOpenCityPicker: () => void;
   onOpenPage: (page: SidebarPage) => void;
+  onOpenDriverMode: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
 }
@@ -56,6 +57,7 @@ export function SidebarDrawer({
   onOpenDesign,
   onOpenCityPicker,
   onOpenPage,
+  onOpenDriverMode,
   onOpenLogin,
   onLogout,
 }: SidebarDrawerProps) {
@@ -303,12 +305,12 @@ export function SidebarDrawer({
           <button
             type="button"
             onClick={() => {
-              onOpenPage('driver');
               onClose();
+              onOpenDriverMode();
             }}
-            className="w-full min-h-[54px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[16px] shadow-[0_8px_24px_rgba(229,30,43,0.3)] transition-colors active:scale-[0.99]"
+            className="w-full min-h-[54px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[16px] shadow-[0_8px_24px_rgba(229,30,43,0.3)] transition-colors active:scale-[0.99] kamoj-keep-white"
           >
-            {driverOnline ? 'Mode pengemudi (Online)' : 'Mode pengemudi'}
+            {driverOnline ? 'Mode Driver · Online (Simulasi)' : 'Mode Driver (Simulasi)'}
           </button>
 
           <SocialLinksRow size={20} gapClass="gap-3" />
