@@ -880,7 +880,7 @@ export function MapView({
             stage === 'home'
               ? 'bottom-[calc(46dvh+12px)]'
               : stage === 'fare_offer'
-                ? 'bottom-[calc(52dvh+12px)]'
+                ? 'bottom-[min(calc(68dvh+10px),368px)]'
                 : stage === 'driver_bids'
                   ? 'bottom-[292px]'
                   : 'bottom-[310px]'

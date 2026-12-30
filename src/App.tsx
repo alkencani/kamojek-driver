@@ -10,12 +10,10 @@ import {
   SlidersHorizontal,
   Banknote,
   Users,
-  Info,
   X,
   PhoneCall,
   CheckCircle2,
   Star,
-  Pencil,
   ShieldCheck,
   Sun,
   Moon,
@@ -2380,62 +2378,96 @@ export default function App() {
           {/* Bottom Fare Bidding Panel */}
           <section
             aria-label="Pilih kendaraan dan tawar tarif"
-            className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[660] bg-[#181818] rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/10 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2 pb-3.5 px-3.5 sm:px-4 flex flex-col max-h-[52dvh] lg:max-h-[74dvh] transition-all duration-200 ease-out ${
+            className={`fixed inset-x-0 bottom-0 lg:inset-x-auto lg:left-5 lg:bottom-5 lg:w-[376px] z-[660] bg-[#181818] rounded-t-[26px] lg:rounded-[26px] border-t lg:border border-white/12 shadow-[0_-14px_45px_rgba(0,0,0,0.65)] pt-2 pb-3.5 px-3.5 sm:px-4 flex flex-col max-h-[min(560px,68dvh)] lg:max-h-[calc(100dvh-124px)] overflow-hidden transition-all duration-200 ease-out ${
               isDraggingPickupPin ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
             }`}
           >
-            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-2.5 lg:hidden" aria-hidden="true" />
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-2 shrink-0 lg:hidden" aria-hidden="true" />
 
-            <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
-              {/* Selected Vehicle Card + Fare Stepper */}
-              <div className="rounded-3xl bg-[#242424] border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#181818] border border-white/[0.08] flex items-center justify-center shrink-0">
-                    <VehicleIcon id={activeVehicleObj.id} size={32} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-lg font-extrabold text-white">
-                        {activeVehicleObj.name}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 pr-0.5">
+              {/* Both Motor & Mobil visible side-by-side so neither gets hidden or clipped */}
+              <div className="grid grid-cols-2 gap-2">
+                {VEHICLE_OPTIONS.filter((v) => v.id === 'motor' || v.id === 'mobil').map((v) => {
+                  const isSelected = v.id === selectedVehicle;
+                  const est = calculateRecommendedFare(
+                    v.id,
+                    routeDistanceKm || 2.5,
+                    0,
+                    effectiveTariffTable
+                  );
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVehicle(v.id);
+                        setCustomFare(null);
+                      }}
+                      aria-pressed={isSelected}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-2xl text-left transition-all active:scale-[0.98] ${
+                        isSelected
+                          ? 'bg-[#2B1518] border-[1.5px] border-[#E51E2B] shadow-[0_6px_16px_rgba(229,30,43,0.18)]'
+                          : 'bg-[#242424] hover:bg-[#2E2E2E] border border-white/12'
+                      }`}
+                    >
+                      <span className="w-10 h-10 rounded-xl bg-[#181818] border border-white/12 flex items-center justify-center shrink-0">
+                        <VehicleIcon id={v.id} size={26} />
                       </span>
-                      <Info className="w-4 h-4 text-white/45" />
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-white/75 mt-0.5 tabular-nums">
-                      <Users className="w-3.5 h-3.5" />
-                      <span>{activeVehicleObj.capacity}</span>
-                      <span>·</span>
-                      <span>{activeVehicleObj.etaBaseMin} mnt</span>
-                      <span>·</span>
-                      <span>{formatDistance(routeDistanceKm)}</span>
-                    </div>
-                    <p className="text-xs text-white/60 mt-1">{activeVehicleObj.tagline}</p>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-extrabold text-white leading-tight truncate">
+                          {v.name}
+                        </div>
+                        <div className="text-[11px] font-semibold text-white/75 tabular-nums truncate mt-0.5">
+                          {v.capacity} kursi · {v.etaBaseMin} mnt
+                        </div>
+                        <div className="text-xs font-extrabold text-white tabular-nums truncate mt-0.5">
+                          {isSelected ? formatRupiah(currentFare) : `~${formatRupiah(est)}`}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Vehicle Details + Fare Bidding Stepper (- Rp +) */}
+              <div className="rounded-2xl bg-[#242424] border border-white/12 px-3.5 py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-white/80">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Users className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
+                    <span className="font-bold text-white shrink-0">{activeVehicleObj.name}</span>
+                    <span className="text-white/50">·</span>
+                    <span className="truncate font-medium text-white/75">
+                      {activeVehicleObj.tagline}
+                    </span>
                   </div>
-                  <Pencil className="w-4 h-4 text-white/45 shrink-0 mt-1" />
+                  <span className="font-bold text-white/85 tabular-nums shrink-0">
+                    {formatDistance(routeDistanceKm)}
+                  </span>
                 </div>
 
-                {/* Fare Bidding Stepper (- Rp12.900 +) */}
-                <div className="flex items-center justify-between gap-3 pt-1">
+                {/* Fare Bidding Stepper (- Rp15.000 +) */}
+                <div className="flex items-center justify-between gap-2.5 pt-0.5">
                   <button
                     type="button"
                     aria-label={`Kurangi tarif ${formatRupiah(fareBidStep)}`}
                     onClick={() => handleAdjustFare(-fareBidStep)}
-                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#181818] hover:bg-[#2C2C2C] border border-white/20 text-white flex items-center justify-center active:scale-95 transition-all shrink-0 shadow-xs"
                   >
                     <Minus className="w-5 h-5" />
                   </button>
 
-                  <div className="text-center min-w-0">
-                    <div className="text-[28px] font-extrabold text-white tracking-tight tabular-nums leading-none">
+                  <div className="text-center min-w-0 flex-1">
+                    <div className="text-2xl sm:text-[26px] font-extrabold text-white tracking-tight tabular-nums leading-none">
                       {formatRupiah(currentFare)}
                     </div>
-                    <div className="text-xs font-medium text-white/75 mt-1.5">
+                    <div className="text-xs font-semibold text-white/85 mt-1 leading-snug">
                       {customFare === null || customFare === recommendedFare
                         ? 'Tarif yang direkomendasikan'
                         : customFare < recommendedFare
                           ? 'Penawaran lebih hemat'
                           : 'Peluang lebih cepat diterima'}
                     </div>
-                    <div className="text-[11px] font-semibold text-white/65 mt-0.5 tabular-nums">
+                    <div className="text-[11px] font-semibold text-white/75 mt-0.5 tabular-nums">
                       Langkah tawar: ±{formatRupiah(fareBidStep)}
                     </div>
                   </div>
@@ -2444,58 +2476,22 @@ export default function App() {
                     type="button"
                     aria-label={`Tambah tarif ${formatRupiah(fareBidStep)}`}
                     onClick={() => handleAdjustFare(fareBidStep)}
-                    className="w-12 h-12 rounded-full bg-[#363636] hover:bg-[#444444] border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all shrink-0"
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#181818] hover:bg-[#2C2C2C] border border-white/20 text-white flex items-center justify-center active:scale-95 transition-all shrink-0 shadow-xs"
                   >
                     <Plus className="w-5 h-5" />
                   </button>
                 </div>
               </div>
-
-              {/* Other vehicle options */}
-              {VEHICLE_OPTIONS.filter(
-                (v) => v.id !== selectedVehicle && v.id !== 'kurir' && v.id !== 'food'
-              ).map((v) => {
-                const est = calculateRecommendedFare(
-                  v.id,
-                  routeDistanceKm || 2.5,
-                  0,
-                  effectiveTariffTable
-                );
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedVehicle(v.id);
-                      setCustomFare(null);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.05] text-left transition-colors"
-                  >
-                    <span className="w-11 h-11 rounded-2xl bg-[#242424] border border-white/[0.08] flex items-center justify-center shrink-0">
-                      <VehicleIcon id={v.id} size={26} />
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[15px] font-bold text-white">{v.name}</div>
-                      <div className="text-xs text-white/60 tabular-nums">
-                        {v.capacity} kursi · {v.etaBaseMin} mnt · {v.tagline}
-                      </div>
-                    </div>
-                    <span className="text-base font-extrabold text-white tabular-nums shrink-0">
-                      ~{formatRupiah(est)}
-                    </span>
-                  </button>
-                );
-              })}
             </div>
 
-            {/* Payment Row + Primary CTA ("Cari driver") */}
-            <div className="pt-3 mt-2 border-t border-white/[0.08] space-y-3 shrink-0">
+            {/* Payment Row + Primary CTA ("Cari driver") — always anchored cleanly below without overlapping */}
+            <div className="pt-2.5 mt-2 border-t border-white/12 space-y-2.5 shrink-0 bg-[#181818]">
               <button
                 type="button"
                 onClick={() => setPaymentModalOpen(true)}
                 className="w-full flex items-center justify-between gap-3 py-1 hover:opacity-90 transition-opacity"
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   {paymentMethod === 'qris' ? (
                     <QrisBadge />
                   ) : (
@@ -2509,23 +2505,23 @@ export default function App() {
                       : 'Pembayaran tunai langsung ke driver'}
                   </span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-white/50 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-white/55 shrink-0" />
               </button>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   aria-label="Pilih metode pembayaran"
                   onClick={() => setPaymentModalOpen(true)}
-                  className="w-12 h-14 rounded-2xl bg-[#262626] hover:bg-[#323232] flex items-center justify-center text-[#22C55E] shrink-0 transition-colors"
+                  className="w-12 h-12 sm:h-[52px] rounded-2xl bg-[#262626] hover:bg-[#323232] border border-white/10 flex items-center justify-center text-[#22C55E] shrink-0 transition-colors"
                 >
-                  <Banknote className="w-6 h-6" />
+                  <Banknote className="w-5 h-5" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleCreateOrder()}
-                  className="flex-1 min-h-[56px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-[17px] shadow-[0_8px_24px_rgba(229,30,43,0.3)] transition-colors active:scale-[0.99]"
+                  className="flex-1 min-h-[48px] sm:min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-base sm:text-[17px] shadow-[0_8px_24px_rgba(229,30,43,0.3)] transition-colors active:scale-[0.99] kamoj-keep-white"
                 >
                   Cari driver
                 </button>
@@ -2534,7 +2530,7 @@ export default function App() {
                   type="button"
                   aria-label="Pengaturan pencarian"
                   onClick={() => setFilterModalOpen(true)}
-                  className="w-12 h-14 rounded-2xl bg-[#262626] hover:bg-[#323232] flex items-center justify-center text-white shrink-0 transition-colors"
+                  className="w-12 h-12 sm:h-[52px] rounded-2xl bg-[#262626] hover:bg-[#323232] border border-white/10 flex items-center justify-center text-white shrink-0 transition-colors"
                 >
                   <SlidersHorizontal className="w-5 h-5" />
                 </button>
