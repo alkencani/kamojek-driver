@@ -33,13 +33,13 @@ interface OnboardingFlowProps {
 const SLIDES = [
   {
     illustration: <DealIllustration />,
-    title: 'Aplikasi untuk transaksi adil buat Anda',
-    subtitle: 'Pilih perjalanan di kota mana pun di Indonesia dengan harga kesepakatan langsung',
+    title: 'Satu Aplikasi, Semua Kebutuhan Jalan & Kreatif Anda',
+    subtitle: 'Motor, Mobil, Kurir, Food, hingga Desain, Ebook & Video — tarif jelas di awal, order cepat, dan mitra lokal siap jalan.',
   },
   {
     illustration: <SafetyIllustration />,
-    title: 'Keselamatan Anda adalah prioritas kami',
-    subtitle: 'Hanya penyedia layanan lokal yang terverifikasi. Pilih driver berdasarkan rating dan info lain',
+    title: 'Nyaman di Jalan, Aman di Setiap Pesanan',
+    subtitle: 'Pantau rute langsung di peta, cek profil mitra lokal, dan nikmati layanan harian se-Indonesia dari satu akun KamOjek.',
   },
 ];
 
