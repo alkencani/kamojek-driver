@@ -106,12 +106,19 @@ import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
 import { getAuthToken, isBackendConfigured, kamojekApi, setAuthToken } from './lib/api';
 import {
+  AudioReadinessState,
   NotificationPermissionState,
   dispatchOrderNotification,
   ensureAndroidOrderChannel,
+  getNotificationAudioStatus,
   getNotificationPermissionStatus,
+  playNotificationChime,
+  registerFirstInteractionAudioUnlock,
   requestAppNotificationPermission,
+  subscribeAudioStatusChange,
   subscribeNativeNotificationTap,
+  triggerNotificationVibration,
+  unlockNotificationAudio,
 } from './lib/notifications';
 import { useTheme } from './hooks/useTheme';
 
@@ -241,6 +248,8 @@ export default function App() {
   );
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>('default');
+  const [notificationAudioStatus, setNotificationAudioStatus] =
+    useState<AudioReadinessState>(() => getNotificationAudioStatus());
   const [notificationSoundEnabled, setNotificationSoundEnabled] = useState<boolean>(() =>
     loadStorage(STORAGE_KEYS.notificationSound, true)
   );
@@ -493,13 +502,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep notification permission status synced + Android channel + native tap routing
+  // Keep notification permission & audio status synced + Android channel + native tap routing
   useEffect(() => {
     let mounted = true;
     ensureAndroidOrderChannel().catch(() => {});
     getNotificationPermissionStatus().then((status) => {
       if (mounted) setNotificationPermission(status);
     });
+    const unsubAudio = subscribeAudioStatusChange((status) => {
+      if (mounted) setNotificationAudioStatus(status);
+    });
+    const unsubGestureUnlock = registerFirstInteractionAudioUnlock();
     const unsubscribe = subscribeNativeNotificationTap(({ orderId, orderType }) => {
       if (!orderType && !orderId) return;
       if (orderType === 'design') {
@@ -517,6 +530,8 @@ export default function App() {
     });
     return () => {
       mounted = false;
+      unsubAudio();
+      unsubGestureUnlock();
       unsubscribe();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -620,28 +635,36 @@ export default function App() {
   };
 
   const handleRequestNotificationPermission = async () => {
+    await unlockNotificationAudio();
     const next = await requestAppNotificationPermission();
     setNotificationPermission(next);
     if (next === 'granted') {
+      if (notificationSoundEnabled) {
+        playNotificationChime().catch(() => {});
+      }
+      if (notificationVibrateEnabled) {
+        triggerNotificationVibration().catch(() => {});
+      }
       pushToast(
-        'Notifikasi order diaktifkan',
-        'Pemberitahuan order baru & status siap tampil di perangkat Anda.'
+        'Notifikasi & suara KamOjek aktif',
+        'Order baru & perubahan status siap tampil dengan suara dan getar.'
       );
     } else if (next === 'denied') {
       pushToast(
         'Izin notifikasi ditolak',
-        'Banner in-app KamOj tetap aktif. Anda bisa mengizinkannya lewat pengaturan HP/browser.'
+        'Banner, suara, dan getar in-app tetap aktif. Izin sistem bisa diubah di pengaturan HP/browser.'
       );
     } else {
       pushToast(
         'Notifikasi in-app aktif',
-        'Perangkat ini memakai banner & bunyi/getar di dalam aplikasi.'
+        'Perangkat ini memakai banner, suara KamOj, dan getar di dalam aplikasi.'
       );
     }
   };
 
   const testNotifCounterRef = useRef(0);
   const handleTestNotification = () => {
+    unlockNotificationAudio().catch(() => {});
     const samples: Array<{
       title: string;
       body: string;
@@ -2878,10 +2901,31 @@ export default function App() {
           }}
           onOpenNotificationOrder={handleOpenNotificationOrder}
           notificationPermission={notificationPermission}
+          notificationAudioStatus={notificationAudioStatus}
           notificationSoundEnabled={notificationSoundEnabled}
           notificationVibrateEnabled={notificationVibrateEnabled}
-          onToggleNotificationSound={() => setNotificationSoundEnabled((v) => !v)}
-          onToggleNotificationVibrate={() => setNotificationVibrateEnabled((v) => !v)}
+          onToggleNotificationSound={() => {
+            const next = !notificationSoundEnabled;
+            setNotificationSoundEnabled(next);
+            if (next) {
+              unlockNotificationAudio()
+                .then(() => playNotificationChime())
+                .catch(() => {});
+              pushToast('Suara notifikasi aktif', 'Nada ding-dong KamOjek siap berbunyi saat ada order.');
+            } else {
+              pushToast('Suara notifikasi dimatikan');
+            }
+          }}
+          onToggleNotificationVibrate={() => {
+            const next = !notificationVibrateEnabled;
+            setNotificationVibrateEnabled(next);
+            if (next) {
+              triggerNotificationVibration().catch(() => {});
+              pushToast('Getar notifikasi aktif');
+            } else {
+              pushToast('Getar notifikasi dimatikan');
+            }
+          }}
           onRequestNotificationPermission={() => {
             handleRequestNotificationPermission().catch(() => {});
           }}

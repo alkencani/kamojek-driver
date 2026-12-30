@@ -46,7 +46,7 @@ import {
   VehicleTariff,
 } from '../types';
 import { formatDistance, formatPhoneDisplay, formatRupiah, formatShortDate } from '../utils/format';
-import { NotificationPermissionState } from '../lib/notifications';
+import { AudioReadinessState, NotificationPermissionState } from '../lib/notifications';
 import { KAMOJ_SOCIAL_LINKS, ServiceLineIcon, SocialLinksRow, WhatsAppBrandIcon } from './Icons';
 
 interface SecondaryViewsProps {
@@ -70,6 +70,7 @@ interface SecondaryViewsProps {
   onClearAllNotifications: () => void;
   onOpenNotificationOrder: (notification: AppNotification) => void;
   notificationPermission: NotificationPermissionState;
+  notificationAudioStatus: AudioReadinessState;
   notificationSoundEnabled: boolean;
   notificationVibrateEnabled: boolean;
   onToggleNotificationSound: () => void;
@@ -117,6 +118,7 @@ export function SecondaryViews({
   onClearAllNotifications,
   onOpenNotificationOrder,
   notificationPermission,
+  notificationAudioStatus,
   notificationSoundEnabled,
   notificationVibrateEnabled,
   onToggleNotificationSound,
@@ -512,7 +514,7 @@ export function SecondaryViews({
                     type="button"
                     onClick={onToggleNotificationSound}
                     aria-pressed={notificationSoundEnabled}
-                    className={`flex-1 min-h-[36px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                    className={`flex-1 min-h-[38px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
                       notificationSoundEnabled
                         ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
                         : 'bg-[#1F1F1F] border-white/10 text-white/55'
@@ -523,13 +525,13 @@ export function SecondaryViews({
                     ) : (
                       <VolumeX className="w-3.5 h-3.5" />
                     )}
-                    <span>Bunyi: {notificationSoundEnabled ? 'Aktif' : 'Mati'}</span>
+                    <span>Suara notifikasi: {notificationSoundEnabled ? 'Aktif' : 'Mati'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onToggleNotificationVibrate}
                     aria-pressed={notificationVibrateEnabled}
-                    className={`flex-1 min-h-[36px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                    className={`flex-1 min-h-[38px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
                       notificationVibrateEnabled
                         ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
                         : 'bg-[#1F1F1F] border-white/10 text-white/55'
@@ -541,6 +543,13 @@ export function SecondaryViews({
                     <span>Getar: {notificationVibrateEnabled ? 'Aktif' : 'Mati'}</span>
                   </button>
                 </div>
+
+                {notificationSoundEnabled && notificationAudioStatus === 'needs_interaction' && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-white/80 leading-relaxed">
+                    Browser membatasi suara otomatis sebelum ada sentuhan. Ketuk{' '}
+                    <strong>Aktifkan notifikasi</strong> atau <strong>Test notifikasi</strong> sekali untuk membuka kunci suara ding-dong KamOjek.
+                  </div>
+                )}
               </div>
 
               {notifications.length === 0 ? (
@@ -871,14 +880,14 @@ export function SecondaryViews({
                   </span>
                 </div>
                 <p className="text-xs text-white/60 leading-relaxed">
-                  Tampilkan pemberitahuan order baru &amp; perubahan status untuk semua layanan (Motor, Mobil, Kurir, Food, Desain, Ebook, Video). Simulasi lokal.
+                  Putar nada ding-dong khas KamOjek (~0,7 dtk), pola getar pendek, dan banner untuk order baru/perubahan status semua layanan (Motor, Mobil, Kurir, Food, Desain, Ebook, Video). Pilihan tersimpan lokal.
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={onToggleNotificationSound}
                     aria-pressed={notificationSoundEnabled}
-                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                    className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
                       notificationSoundEnabled
                         ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
                         : 'bg-[#1D1D1D] border-white/10 text-white/60'
@@ -889,13 +898,13 @@ export function SecondaryViews({
                     ) : (
                       <VolumeX className="w-3.5 h-3.5" />
                     )}
-                    <span>Bunyi: {notificationSoundEnabled ? 'ON' : 'OFF'}</span>
+                    <span>Suara notifikasi: {notificationSoundEnabled ? 'ON' : 'OFF'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={onToggleNotificationVibrate}
                     aria-pressed={notificationVibrateEnabled}
-                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                    className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
                       notificationVibrateEnabled
                         ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
                         : 'bg-[#1D1D1D] border-white/10 text-white/60'
@@ -907,6 +916,12 @@ export function SecondaryViews({
                     <span>Getar: {notificationVibrateEnabled ? 'ON' : 'OFF'}</span>
                   </button>
                 </div>
+                {notificationSoundEnabled && notificationAudioStatus === 'needs_interaction' && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-white/80 leading-relaxed">
+                    Agar suara order bisa diputar di browser, ketuk{' '}
+                    <strong>Aktifkan notifikasi</strong> atau <strong>Test notifikasi</strong> satu kali dulu.
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {notificationPermission !== 'granted' && (
                     <button
@@ -986,15 +1001,54 @@ export function SecondaryViews({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-white">
                     <BellRing className="w-4 h-4 text-[#E51E2B]" />
-                    <span>Uji Notifikasi Order (Simulasi)</span>
+                    <span>Uji Suara &amp; Getar Notifikasi (Simulasi)</span>
                   </div>
                   <span className="text-[10px] font-bold text-white/55">
                     {notificationPermission === 'granted' ? 'Sistem aktif' : 'In-app'}
                   </span>
                 </div>
                 <p className="text-[11px] text-white/60 leading-relaxed">
-                  Pastikan banner KamOj, bunyi/getar, dan notifikasi perangkat berfungsi baik.
+                  Ketuk <strong>Test notifikasi</strong> untuk langsung mendengar nada pendek KamOjek (~0,7 dtk), pola getar, dan melihat banner order contoh.
                 </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationSound}
+                    aria-pressed={notificationSoundEnabled}
+                    className={`min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationSoundEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1D1D1D] border-white/10 text-white/60'
+                    }`}
+                  >
+                    {notificationSoundEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    )}
+                    <span>Suara: {notificationSoundEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationVibrate}
+                    aria-pressed={notificationVibrateEnabled}
+                    className={`min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationVibrateEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1D1D1D] border-white/10 text-white/60'
+                    }`}
+                  >
+                    <Vibrate
+                      className={`w-3.5 h-3.5 ${notificationVibrateEnabled ? 'text-[#E51E2B]' : ''}`}
+                    />
+                    <span>Getar: {notificationVibrateEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+                {notificationSoundEnabled && notificationAudioStatus === 'needs_interaction' && (
+                  <p className="text-[11px] text-white/80 leading-relaxed">
+                    Browser belum mengizinkan suara otomatis — ketuk tombol <strong>Aktifkan notifikasi</strong> atau <strong>Test notifikasi</strong> di bawah sekali dulu.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {notificationPermission !== 'granted' && (
                     <button

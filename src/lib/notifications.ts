@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { NotificationOrderType } from '../types';
 
@@ -6,6 +7,7 @@ export const KAMOJ_NOTIFICATION_CHANNEL_ID = 'kamojek-order';
 export const KAMOJ_NOTIFICATION_CHANNEL_NAME = 'KamOjek Order';
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported';
+export type AudioReadinessState = 'ready' | 'needs_interaction' | 'unsupported';
 
 export interface SystemNotificationPayload {
   title: string;
@@ -20,6 +22,7 @@ export interface SystemNotificationPayload {
 
 let channelEnsured = false;
 let audioCtx: AudioContext | null = null;
+const audioListeners = new Set<(status: AudioReadinessState) => void>();
 
 function isNativePlatform(): boolean {
   try {
@@ -39,6 +42,90 @@ export function isNativeAndroid(): boolean {
 
 export function isWebNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
+}
+
+function getAudioContextCtor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
+}
+
+export function getNotificationAudioStatus(): AudioReadinessState {
+  if (isNativePlatform()) return 'ready';
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return 'unsupported';
+  if (audioCtx && audioCtx.state === 'running') return 'ready';
+  return 'needs_interaction';
+}
+
+function emitAudioStatus(): void {
+  const status = getNotificationAudioStatus();
+  audioListeners.forEach((cb) => cb(status));
+}
+
+export function subscribeAudioStatusChange(
+  listener: (status: AudioReadinessState) => void
+): () => void {
+  audioListeners.add(listener);
+  listener(getNotificationAudioStatus());
+  return () => {
+    audioListeners.delete(listener);
+  };
+}
+
+/**
+ * Unlocks WebAudio inside a user gesture so browser autoplay policies allow
+ * subsequent order sound chimes to play reliably.
+ */
+export async function unlockNotificationAudio(): Promise<boolean> {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) {
+    emitAudioStatus();
+    return false;
+  }
+  try {
+    if (!audioCtx) {
+      audioCtx = new Ctor();
+    }
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+    if (audioCtx.state === 'running') {
+      // Prime audio pipeline silently within gesture on iOS/Android WebView
+      const buffer = audioCtx.createBuffer(1, 1, 22050);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(audioCtx.destination);
+      src.start(0);
+    }
+    emitAudioStatus();
+    return audioCtx.state === 'running';
+  } catch {
+    emitAudioStatus();
+    return false;
+  }
+}
+
+export function registerFirstInteractionAudioUnlock(): () => void {
+  if (typeof window === 'undefined' || isNativePlatform()) return () => {};
+  const handleGesture = () => {
+    unlockNotificationAudio()
+      .then((ok) => {
+        if (ok) cleanup();
+      })
+      .catch(() => {});
+  };
+  const cleanup = () => {
+    window.removeEventListener('pointerdown', handleGesture, true);
+    window.removeEventListener('keydown', handleGesture, true);
+    window.removeEventListener('touchstart', handleGesture, true);
+  };
+  window.addEventListener('pointerdown', handleGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', handleGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', handleGesture, { capture: true, passive: true });
+  return cleanup;
 }
 
 export function formatNotificationLine(payload: {
@@ -92,6 +179,8 @@ export async function getNotificationPermissionStatus(): Promise<NotificationPer
 }
 
 export async function requestAppNotificationPermission(): Promise<NotificationPermissionState> {
+  await unlockNotificationAudio();
+
   if (isNativePlatform()) {
     try {
       await ensureAndroidOrderChannel();
@@ -112,62 +201,117 @@ export async function requestAppNotificationPermission(): Promise<NotificationPe
   }
 }
 
-export function playNotificationChime(): void {
-  if (typeof window === 'undefined') return;
+/**
+ * Custom synthesized short two-tone KamOjek "ding-dong" order chime (~0.68s).
+ * 100% WebAudio synthesis (zero copyrighted audio assets).
+ */
+export async function playNotificationChime(): Promise<boolean> {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return false;
   try {
-    const AudioContextCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextCtor) return;
     if (!audioCtx) {
-      audioCtx = new AudioContextCtor();
+      audioCtx = new Ctor();
     }
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+      await audioCtx.resume();
     }
-    const now = audioCtx.currentTime;
-    const notes = [
-      { freq: 659.25, start: 0, dur: 0.14 },
-      { freq: 880, start: 0.12, dur: 0.22 },
+    if (audioCtx.state !== 'running') {
+      emitAudioStatus();
+      return false;
+    }
+
+    const ctx = audioCtx;
+    const now = ctx.currentTime + 0.01;
+
+    // Two-note KamOj motif: G5 -> C6 with warm harmonic shimmer (~0.68s total)
+    const motif = [
+      { freq: 783.99, harmonic: 1567.98, start: 0, dur: 0.24, peak: 0.18 },
+      { freq: 1046.5, harmonic: 2093.0, start: 0.19, dur: 0.46, peak: 0.22 },
     ];
-    notes.forEach(({ freq, start, dur }) => {
-      if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + start);
-      gain.gain.setValueAtTime(0.0001, now + start);
-      gain.gain.exponentialRampToValueAtTime(0.11, now + start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + start);
-      osc.stop(now + start + dur + 0.02);
+
+    motif.forEach(({ freq, harmonic, start, dur, peak }) => {
+      const mainOsc = ctx.createOscillator();
+      const overtoneOsc = ctx.createOscillator();
+      const mainGain = ctx.createGain();
+      const overtoneGain = ctx.createGain();
+
+      mainOsc.type = 'triangle';
+      mainOsc.frequency.setValueAtTime(freq, now + start);
+
+      overtoneOsc.type = 'sine';
+      overtoneOsc.frequency.setValueAtTime(harmonic, now + start);
+
+      mainGain.gain.setValueAtTime(0.0001, now + start);
+      mainGain.gain.exponentialRampToValueAtTime(peak, now + start + 0.018);
+      mainGain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+
+      overtoneGain.gain.setValueAtTime(0.0001, now + start);
+      overtoneGain.gain.exponentialRampToValueAtTime(peak * 0.28, now + start + 0.012);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur * 0.72);
+
+      mainOsc.connect(mainGain);
+      overtoneOsc.connect(overtoneGain);
+      mainGain.connect(ctx.destination);
+      overtoneGain.connect(ctx.destination);
+
+      mainOsc.start(now + start);
+      overtoneOsc.start(now + start);
+      mainOsc.stop(now + start + dur + 0.03);
+      overtoneOsc.stop(now + start + dur + 0.03);
     });
+
+    emitAudioStatus();
+    return true;
   } catch {
-    // Browser autoplay policies may block audio until user gesture
+    emitAudioStatus();
+    return false;
   }
 }
 
-export function triggerNotificationVibration(): void {
-  if (typeof navigator === 'undefined') return;
-  try {
-    if (typeof navigator.vibrate === 'function') {
-      navigator.vibrate([120, 60, 120]);
+export async function triggerNotificationVibration(): Promise<boolean> {
+  if (isNativePlatform()) {
+    try {
+      await Haptics.notification({ type: NotificationType.Success });
+      window.setTimeout(() => {
+        Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+      }, 140);
+      return true;
+    } catch {
+      try {
+        await Haptics.vibrate({ duration: 150 });
+        return true;
+      } catch {
+        // Fallback to browser vibrate below if available
+      }
     }
-  } catch {
-    // Ignore unsupported vibration API
   }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      return navigator.vibrate([90, 55, 130]);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 export async function dispatchOrderNotification(
   payload: SystemNotificationPayload
-): Promise<'native' | 'web' | 'in_app_only'> {
+): Promise<{
+  channel: 'native' | 'web' | 'in_app_only';
+  soundPlayed: boolean;
+  vibrated: boolean;
+}> {
+  let soundPlayed = false;
+  let vibrated = false;
+
   if (payload.soundEnabled !== false) {
-    playNotificationChime();
+    soundPlayed = await playNotificationChime();
   }
   if (payload.vibrateEnabled !== false) {
-    triggerNotificationVibration();
+    vibrated = await triggerNotificationVibration();
   }
 
   const formattedBody = formatNotificationLine(payload);
@@ -195,12 +339,12 @@ export async function dispatchOrderNotification(
             },
           ],
         });
-        return 'native';
+        return { channel: 'native', soundPlayed, vibrated };
       }
     } catch {
       // Fallback to in-app notification banner
     }
-    return 'in_app_only';
+    return { channel: 'in_app_only', soundPlayed, vibrated };
   }
 
   if (isWebNotificationSupported() && Notification.permission === 'granted') {
@@ -210,13 +354,13 @@ export async function dispatchOrderNotification(
         tag: payload.orderId || 'kamojek-order',
         icon: '/favicon.ico',
       });
-      return 'web';
+      return { channel: 'web', soundPlayed, vibrated };
     } catch {
       // Fallback to in-app notification banner (e.g., mobile Chrome without SW)
     }
   }
 
-  return 'in_app_only';
+  return { channel: 'in_app_only', soundPlayed, vibrated };
 }
 
 export function subscribeNativeNotificationTap(
