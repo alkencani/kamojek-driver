@@ -104,6 +104,7 @@ import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
+import { UserLoginModal } from './components/UserLoginModal';
 import { getAuthToken, isBackendConfigured, kamojekApi, setAuthToken } from './lib/api';
 import {
   AudioReadinessState,
@@ -281,6 +282,7 @@ export default function App() {
   // Navigation & overlay state
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !user.onboardingDone);
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('welcome');
+  const [userLoginOpen, setUserLoginOpen] = useState(false);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [stage, setStage] = useState<BookingStage>(() =>
     isAdminRouteLocation() ? 'admin' : 'home'
@@ -1038,11 +1040,49 @@ export default function App() {
   ) => {
     setUser((prev) => ({ ...prev, ...updates }));
     setShowOnboarding(false);
+    setUserLoginOpen(false);
     if (coords) {
       applyGpsCoords(coords, true);
     } else if (openCityPicker) {
       setCityPickerOpen(true);
     }
+  };
+
+  const handleUserLogout = () => {
+    setAuthToken(null);
+    setDriverOnline(false);
+    setSecondaryPage(null);
+    setSidebarOpen(false);
+    setStage((curr) => (curr === 'admin' ? curr : 'home'));
+    setUser((prev) => ({
+      ...prev,
+      name: '',
+      email: '',
+      phone: '',
+      hasPasskey: false,
+      onboardingDone: true,
+      loggedIn: false,
+    }));
+    setUserLoginOpen(true);
+    pushToast(
+      'Anda keluar dari KamOjek',
+      'Sesi login lokal dihapus. Tema, kota aktif, dan notifikasi simulasi tetap tersimpan.'
+    );
+  };
+
+  const handleUserLogin = (info: { name: string; email: string }) => {
+    setUser((prev) => ({
+      ...prev,
+      name: info.name,
+      email: info.email,
+      onboardingDone: true,
+      loggedIn: true,
+    }));
+    setUserLoginOpen(false);
+    pushToast(
+      `Selamat datang, ${info.name}!`,
+      'Akun contoh masuk (simulasi). Buka sidebar untuk lihat nama & tombol Logout.'
+    );
   };
 
   const requestAutoLocation = (options?: { closePickerOnSuccess?: boolean }) => {
@@ -2863,6 +2903,8 @@ export default function App() {
         onOpenDesign={() => handleOpenDesign('jual')}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onOpenPage={(p) => setSecondaryPage(p)}
+        onOpenLogin={() => setUserLoginOpen(true)}
+        onLogout={handleUserLogout}
       />
 
       {/* SECONDARY PAGES */}
@@ -3009,6 +3051,15 @@ export default function App() {
           onToggleAutoLocation={() => handleToggleAutoLocation(true)}
           onSelectPreset={handleSelectPresetRegion}
           onSelectCustomCity={handleSelectCustomCity}
+        />
+      )}
+
+      {/* USER SIMULATION LOGIN MODAL (after Logout or tapping Masuk in guest sidebar) */}
+      {userLoginOpen && stage !== 'admin' && !showOnboarding && (
+        <UserLoginModal
+          open={userLoginOpen}
+          onCloseToGuest={() => setUserLoginOpen(false)}
+          onLoginSuccess={handleUserLogin}
         />
       )}
 

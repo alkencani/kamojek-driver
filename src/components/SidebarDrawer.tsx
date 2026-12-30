@@ -14,6 +14,9 @@ import {
   Star,
   Sun,
   Moon,
+  LogOut,
+  LogIn,
+  User,
 } from 'lucide-react';
 import { SidebarPage, UserProfile } from '../types';
 import { AppTheme } from '../hooks/useTheme';
@@ -34,6 +37,8 @@ interface SidebarDrawerProps {
   onOpenDesign: () => void;
   onOpenCityPicker: () => void;
   onOpenPage: (page: SidebarPage) => void;
+  onOpenLogin: () => void;
+  onLogout: () => void;
 }
 
 export function SidebarDrawer({
@@ -51,10 +56,19 @@ export function SidebarDrawer({
   onOpenDesign,
   onOpenCityPicker,
   onOpenPage,
+  onOpenLogin,
+  onLogout,
 }: SidebarDrawerProps) {
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) setConfirmLogoutOpen(false);
+  }, [open]);
+
   if (!open) return null;
 
-  const initial = (user.name || 'W').charAt(0).toUpperCase();
+  const isGuest = !user.loggedIn;
+  const initial = (user.name || 'T').charAt(0).toUpperCase();
 
   const items: {
     label: string;
@@ -188,28 +202,39 @@ export function SidebarDrawer({
           <button
             type="button"
             onClick={() => {
-              onOpenPage('pengaturan');
-              onClose();
+              if (isGuest) {
+                onClose();
+                onOpenLogin();
+              } else {
+                onOpenPage('pengaturan');
+                onClose();
+              }
             }}
             className="w-full flex items-center gap-3.5 px-5 pt-6 pb-5 hover:bg-white/[0.04] transition-colors text-left"
           >
             <div className="relative w-12 h-12 rounded-full bg-[#3A2835] border-2 border-[#E879F9]/60 flex items-center justify-center text-lg font-bold text-white shrink-0">
-              {initial}
+              {isGuest ? <User className="w-5 h-5" /> : initial}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-[17px] font-bold text-white truncate">
-                {user.name || 'Pengguna KamOjek'}
+                {isGuest ? 'Tamu KamOjek' : user.name || 'Pengguna KamOjek'}
               </div>
-              <div className="flex items-center gap-1 mt-0.5 text-xs text-white/75 tabular-nums">
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                <span className="ml-1">
-                  {user.rating.toFixed(2)} ({user.tripCount})
-                </span>
-              </div>
+              {isGuest ? (
+                <div className="text-xs text-white/60 mt-0.5 truncate">
+                  Mode tamu · Ketuk untuk masuk
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 mt-0.5 text-xs text-white/75 tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  <span className="ml-1">
+                    {user.rating.toFixed(2)} ({user.tripCount})
+                  </span>
+                </div>
+              )}
             </div>
             <ChevronRight className="w-5 h-5 text-white/50 shrink-0" />
           </button>
@@ -269,7 +294,7 @@ export function SidebarDrawer({
           </div>
         </div>
 
-        {/* Footer CTA: Mode pengemudi */}
+        {/* Footer CTA: Mode pengemudi, Sosmed & Logout / Masuk paling bawah */}
         <div className="px-5 pt-4 pb-6 border-t border-white/[0.06] space-y-4">
           <div className="flex justify-center">
             <KamOjekLogo size="sm" showTagline />
@@ -287,8 +312,84 @@ export function SidebarDrawer({
           </button>
 
           <SocialLinksRow size={20} gapClass="gap-3" />
+
+          {/* Bottom User Session Action: Logout (when logged in) or Masuk (when guest) */}
+          <div className="pt-3 border-t border-white/[0.08]">
+            {isGuest ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLogin();
+                }}
+                className="w-full min-h-[46px] px-4 rounded-2xl bg-[#2E1417] hover:bg-[#3A191D] border border-[#E51E2B]/45 text-[#FF6B74] font-extrabold text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
+              >
+                <LogIn className="w-4 h-4 text-[#E51E2B] shrink-0" />
+                <span>Masuk</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmLogoutOpen(true)}
+                className="w-full min-h-[46px] px-4 rounded-2xl bg-[#2E1417] hover:bg-[#3A191D] border border-[#E51E2B]/45 text-[#FF6B74] font-extrabold text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
+              >
+                <LogOut className="w-4 h-4 text-[#E51E2B] shrink-0" />
+                <span>Logout</span>
+              </button>
+            )}
+          </div>
         </div>
       </aside>
+
+      {/* Konfirmasi Logout */}
+      {confirmLogoutOpen && (
+        <div
+          className="fixed inset-0 z-[1150] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kamoj-logout-confirm-title"
+        >
+          <div className="w-full max-w-[340px] rounded-3xl bg-[#1E1E1E] border border-white/12 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-2xl bg-[#2E1417] border border-[#E51E2B]/40 flex items-center justify-center shrink-0">
+                <LogOut className="w-5 h-5 text-[#E51E2B]" />
+              </span>
+              <div className="min-w-0">
+                <h3
+                  id="kamoj-logout-confirm-title"
+                  className="text-base font-extrabold text-white"
+                >
+                  Keluar dari KamOjek?
+                </h3>
+                <p className="text-xs text-white/65 mt-1 leading-relaxed">
+                  Sesi login Anda akan dihapus dari perangkat ini. Tema, kota aktif, dan daftar notifikasi simulasi tetap tersimpan.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmLogoutOpen(false)}
+                className="min-h-[44px] rounded-2xl bg-[#2C2C2C] hover:bg-[#383838] text-white font-bold text-sm transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmLogoutOpen(false);
+                  onClose();
+                  onLogout();
+                }}
+                className="min-h-[44px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-sm transition-colors"
+              >
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

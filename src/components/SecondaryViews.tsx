@@ -150,6 +150,11 @@ export function SecondaryViews({
   );
 
   useEffect(() => {
+    setEditName(user.name);
+    setEditEmail(user.email);
+  }, [user.name, user.email]);
+
+  useEffect(() => {
     setDraftTariffs(getEffectiveTariffTable(editingRegionKey, tariffOverrides));
   }, [editingRegionKey, tariffOverrides]);
 
