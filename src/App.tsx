@@ -91,6 +91,7 @@ import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
+import { getAuthToken, isBackendConfigured, kamojekApi } from './lib/api';
 
 const DEFAULT_USER: UserProfile = {
   name: '',
@@ -446,6 +447,45 @@ export default function App() {
     [orders, activeOrderId]
   );
 
+  // Sync active order status from backend when connected to a real server order (UUID)
+  useEffect(() => {
+    if (!activeOrderId || !isBackendConfigured() || !getAuthToken()) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      activeOrderId
+    );
+    if (!isUuid) return;
+
+    const mapServerStatus = (
+      s: 'baru' | 'diterima' | 'menuju_jemput' | 'berjalan' | 'selesai' | 'dibatalkan'
+    ): RideOrder['status'] => {
+      if (s === 'baru') return 'mencari';
+      if (s === 'diterima' || s === 'menuju_jemput') return 'menuju_jemput';
+      if (s === 'berjalan') return 'dalam_perjalanan';
+      return s;
+    };
+
+    const poll = () => {
+      kamojekApi
+        .getOrderStatus(activeOrderId)
+        .then((res) => {
+          const nextStatus = mapServerStatus(res.status);
+          setOrders((prev) =>
+            prev.map((o) => (o.id === activeOrderId ? { ...o, status: nextStatus } : o))
+          );
+          if (nextStatus === 'menuju_jemput' || nextStatus === 'dalam_perjalanan') {
+            setStage('active_trip');
+          }
+        })
+        .catch(() => {
+          // Ignore transient polling failures
+        });
+    };
+
+    poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => window.clearInterval(timer);
+  }, [activeOrderId]);
+
   const activeFoodOrder = useMemo(
     () => foodOrders.find((o) => o.id === activeFoodOrderId) || null,
     [foodOrders, activeFoodOrderId]
@@ -759,6 +799,58 @@ export default function App() {
       'Permintaan dikirim',
       `Mencari driver ${activeVehicleObj.name} dengan tarif ${formatRupiah(fare)}.`
     );
+
+    // Optional real backend sync when VITE_API_URL is configured and user has an active session token.
+    // Falls back seamlessly to local simulation mode otherwise.
+    if (
+      isBackendConfigured() &&
+      getAuthToken() &&
+      (selectedVehicle === 'motor' || selectedVehicle === 'mobil' || selectedVehicle === 'kurir')
+    ) {
+      kamojekApi
+        .createOrder({
+          serviceType: selectedVehicle,
+          regionCode: activeRegionId || 'default',
+          paymentMethod,
+          pickup: {
+            name: pickup.name,
+            address: pickup.address,
+            lat: pickup.lat,
+            lng: pickup.lng,
+          },
+          destination: {
+            name: destination.name,
+            address: destination.address,
+            lat: destination.lat,
+            lng: destination.lng,
+          },
+          parcelSize: overrideCourier?.parcelSize,
+          notes: overrideCourier?.comment,
+        })
+        .then(({ order: serverOrder }) => {
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === orderId
+                ? {
+                    ...o,
+                    id: serverOrder.id,
+                    fareOffered: serverOrder.total_amount,
+                    distanceKm: serverOrder.distance_km || o.distanceKm,
+                  }
+                : o
+            )
+          );
+          setActiveOrderId(serverOrder.id);
+          pushToast('Order tersimpan di server', `Kode: ${serverOrder.order_code}`);
+        })
+        .catch(() => {
+          // Preview stays functional in local simulation mode if backend is unreachable
+          pushToast('Mode simulasi aktif', 'Backend tidak terjangkau; order dilanjutkan lokal.');
+          startDriverBidSimulation(selectedVehicle, fare, orderId);
+        });
+      return;
+    }
+
     startDriverBidSimulation(selectedVehicle, fare, orderId);
   };
 
