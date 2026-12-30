@@ -18,11 +18,13 @@ import {
   Star,
   Pencil,
   ShieldCheck,
+  Shield,
   Utensils,
   Palette,
 } from 'lucide-react';
 import {
   INDONESIA_CENTER,
+  DEFAULT_INDONESIA_TARIFFS,
   PARCEL_SIZES,
   VEHICLE_OPTIONS,
   calculateRecommendedFare,
@@ -32,15 +34,29 @@ import {
   getRegionById,
   getSimulatedDriverPool,
 } from './data/indonesia';
+import { DESIGN_CATALOG, DESIGN_SERVICE_PACKAGES } from './data/design';
+import { EBOOK_CATALOG } from './data/ebooks';
 import {
+  DEFAULT_ADMIN_DRIVERS,
+  DEFAULT_ADMIN_PROMOS,
+  DEFAULT_ADMIN_SEED_ORDERS,
+} from './data/admin';
+import {
+  AdminDriver,
+  AdminPromo,
+  AdminSeedOrder,
+  AdminUnifiedOrderStatus,
   AppNotification,
   BookingStage,
   CartItem,
   Coordinates,
   CourierDetails,
+  DesignItem,
   DesignOrder,
   DesignOrderStatus,
+  DesignServicePackage,
   DriverOffer,
+  EbookItem,
   FoodOrder,
   FoodOrderStatus,
   FoodPaymentMethod,
@@ -73,6 +89,7 @@ import { SecondaryViews } from './components/SecondaryViews';
 import { CityPickerModal } from './components/CityPickerModal';
 import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
+import { AdminDashboard } from './components/AdminDashboard';
 
 const DEFAULT_USER: UserProfile = {
   name: '',
@@ -132,6 +149,15 @@ const STORAGE_KEYS = {
   foodOrders: 'kamoj_v3_food_orders',
   activeFoodOrderId: 'kamoj_v3_active_food_order_id',
   designOrders: 'kamoj_v3_design_orders',
+  adminLoggedIn: 'kamoj_v3_admin_logged_in',
+  adminName: 'kamoj_v3_admin_name',
+  adminSeedOrders: 'kamoj_v3_admin_seed_orders',
+  adminDrivers: 'kamoj_v3_admin_drivers',
+  adminPromos: 'kamoj_v3_admin_promos',
+  designCatalog: 'kamoj_v3_design_catalog',
+  designServices: 'kamoj_v3_design_services',
+  ebookCatalog: 'kamoj_v3_ebook_catalog',
+  foodServiceFee: 'kamoj_v3_food_service_fee',
 };
 
 export default function App() {
@@ -207,6 +233,35 @@ export default function App() {
     'jual' | 'jasa' | 'ebook' | 'pesanan'
   >('jual');
 
+  // Admin & shared editable catalog state (localStorage simulation)
+  const [adminLoggedIn, setAdminLoggedIn] = useState<boolean>(() =>
+    loadStorage(STORAGE_KEYS.adminLoggedIn, false)
+  );
+  const [adminName, setAdminName] = useState<string>(() =>
+    loadStorage(STORAGE_KEYS.adminName, 'Admin KamOj')
+  );
+  const [adminSeedOrders, setAdminSeedOrders] = useState<AdminSeedOrder[]>(() =>
+    loadStorage(STORAGE_KEYS.adminSeedOrders, DEFAULT_ADMIN_SEED_ORDERS)
+  );
+  const [adminDrivers, setAdminDrivers] = useState<AdminDriver[]>(() =>
+    loadStorage(STORAGE_KEYS.adminDrivers, DEFAULT_ADMIN_DRIVERS)
+  );
+  const [adminPromos, setAdminPromos] = useState<AdminPromo[]>(() =>
+    loadStorage(STORAGE_KEYS.adminPromos, DEFAULT_ADMIN_PROMOS)
+  );
+  const [designCatalog, setDesignCatalog] = useState<DesignItem[]>(() =>
+    loadStorage(STORAGE_KEYS.designCatalog, DESIGN_CATALOG)
+  );
+  const [designServices, setDesignServices] = useState<DesignServicePackage[]>(() =>
+    loadStorage(STORAGE_KEYS.designServices, DESIGN_SERVICE_PACKAGES)
+  );
+  const [ebookCatalog, setEbookCatalog] = useState<EbookItem[]>(() =>
+    loadStorage(STORAGE_KEYS.ebookCatalog, EBOOK_CATALOG)
+  );
+  const [foodServiceFee, setFoodServiceFee] = useState<number>(() =>
+    loadStorage(STORAGE_KEYS.foodServiceFee, 2000)
+  );
+
   // Persist user data
   useEffect(() => saveStorage(STORAGE_KEYS.user, user), [user]);
   useEffect(() => saveStorage(STORAGE_KEYS.orders, orders), [orders]);
@@ -222,6 +277,15 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.foodOrders, foodOrders), [foodOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.activeFoodOrderId, activeFoodOrderId), [activeFoodOrderId]);
   useEffect(() => saveStorage(STORAGE_KEYS.designOrders, designOrders), [designOrders]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminLoggedIn, adminLoggedIn), [adminLoggedIn]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminName, adminName), [adminName]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminSeedOrders, adminSeedOrders), [adminSeedOrders]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminDrivers, adminDrivers), [adminDrivers]);
+  useEffect(() => saveStorage(STORAGE_KEYS.adminPromos, adminPromos), [adminPromos]);
+  useEffect(() => saveStorage(STORAGE_KEYS.designCatalog, designCatalog), [designCatalog]);
+  useEffect(() => saveStorage(STORAGE_KEYS.designServices, designServices), [designServices]);
+  useEffect(() => saveStorage(STORAGE_KEYS.ebookCatalog, ebookCatalog), [ebookCatalog]);
+  useEffect(() => saveStorage(STORAGE_KEYS.foodServiceFee, foodServiceFee), [foodServiceFee]);
 
   // Auto-detect GPS when returning user opens app without a selected city
   useEffect(() => {
@@ -975,6 +1039,19 @@ export default function App() {
         </div>
       ) : null}
 
+      {/* Clear Admin entry button (top-right, home only) */}
+      {stage === 'home' && (
+        <button
+          type="button"
+          onClick={() => setStage('admin')}
+          aria-label="Buka Admin Dashboard (Simulasi)"
+          className="fixed top-4 right-4 z-[600] h-10 px-3.5 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-xs font-bold text-white hover:bg-[#2C2C2C] flex items-center gap-1.5 transition-colors"
+        >
+          <Shield className="w-3.5 h-3.5 text-[#E51E2B] shrink-0" />
+          <span>Admin</span>
+        </button>
+      )}
+
       {/* HOME BOTTOM SHEET / DESKTOP DOCK (matches screenshots 7 & 11) */}
       {stage === 'home' && (
         <section
@@ -1582,12 +1659,106 @@ export default function App() {
         <DesignFlow
           user={user}
           designOrders={designOrders}
+          designCatalog={designCatalog}
+          designServices={designServices}
+          ebookCatalog={ebookCatalog}
           initialTab={designInitialTab}
           onClose={() => setStage('home')}
           onCreateDesignOrder={handleCreateDesignOrder}
           onAdvanceDesignOrderStatus={handleAdvanceDesignOrderStatus}
           onCancelDesignOrder={handleCancelDesignOrder}
           onTriggerToast={pushToast}
+        />
+      )}
+
+      {/* ADMIN DASHBOARD (SEPARATE FULL-SCREEN AREA, SIMULATED AUTH) */}
+      {stage === 'admin' && (
+        <AdminDashboard
+          adminLoggedIn={adminLoggedIn}
+          adminName={adminName}
+          onAdminLogin={(name) => {
+            setAdminName(name);
+            setAdminLoggedIn(true);
+            pushToast('Masuk Admin (Simulasi)', 'Data disimpan lokal di perangkat Anda.');
+          }}
+          onAdminLogout={() => {
+            setAdminLoggedIn(false);
+            setStage('home');
+            pushToast('Keluar dari Admin');
+          }}
+          onExitToApp={() => setStage('home')}
+          rideOrders={orders}
+          foodOrders={foodOrders}
+          designOrders={designOrders}
+          onUpdateRideOrderStatus={(id, status: AdminUnifiedOrderStatus) => {
+            const mapped: RideOrder['status'] =
+              status === 'selesai'
+                ? 'selesai'
+                : status === 'dibatalkan'
+                  ? 'dibatalkan'
+                  : status === 'baru'
+                    ? 'mencari'
+                    : 'dalam_perjalanan';
+            setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: mapped } : o)));
+          }}
+          onUpdateFoodOrderStatus={(id, status: AdminUnifiedOrderStatus) => {
+            const mapped: FoodOrder['status'] =
+              status === 'selesai'
+                ? 'selesai'
+                : status === 'dibatalkan'
+                  ? 'dibatalkan'
+                  : status === 'baru'
+                    ? 'diterima'
+                    : 'disiapkan';
+            setFoodOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: mapped } : o)));
+          }}
+          onUpdateDesignOrderStatus={(id, status: AdminUnifiedOrderStatus) => {
+            const mapped: DesignOrder['status'] =
+              status === 'selesai'
+                ? 'selesai'
+                : status === 'dibatalkan'
+                  ? 'dibatalkan'
+                  : status === 'baru'
+                    ? 'menunggu_konfirmasi'
+                    : 'diproses';
+            setDesignOrders((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, status: mapped } : o))
+            );
+          }}
+          seedOrders={adminSeedOrders}
+          onUpdateSeedOrderStatus={(id, status) => {
+            setAdminSeedOrders((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, status } : o))
+            );
+          }}
+          drivers={adminDrivers}
+          onDriversChange={setAdminDrivers}
+          designCatalog={designCatalog}
+          onDesignCatalogChange={setDesignCatalog}
+          designServices={designServices}
+          onDesignServicesChange={setDesignServices}
+          ebookCatalog={ebookCatalog}
+          onEbookCatalogChange={setEbookCatalog}
+          defaultTariffs={
+            tariffOverrides.default
+              ? { ...DEFAULT_INDONESIA_TARIFFS, ...tariffOverrides.default }
+              : DEFAULT_INDONESIA_TARIFFS
+          }
+          foodServiceFee={foodServiceFee}
+          onSaveDefaultTariffs={(table, fee) => {
+            setTariffOverrides((prev) => ({ ...prev, default: table }));
+            setFoodServiceFee(fee);
+          }}
+          onResetDefaultTariffs={() => {
+            setTariffOverrides((prev) => {
+              const next = { ...prev };
+              delete next.default;
+              return next;
+            });
+            setFoodServiceFee(2000);
+          }}
+          promos={adminPromos}
+          onPromosChange={setAdminPromos}
         />
       )}
 
@@ -1754,6 +1925,7 @@ export default function App() {
         }}
         onOpenFood={() => setStage('food')}
         onOpenDesign={() => handleOpenDesign('jual')}
+        onOpenAdmin={() => setStage('admin')}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onOpenPage={(p) => setSecondaryPage(p)}
       />

@@ -25,6 +25,7 @@ import {
   DesignItem,
   DesignOrder,
   DesignOrderStatus,
+  DesignServicePackage,
   DesignServiceType,
   EbookCategory,
   EbookItem,
@@ -39,6 +40,9 @@ export type DesignTab = 'jual' | 'jasa' | 'ebook' | 'pesanan';
 interface DesignFlowProps {
   user: UserProfile;
   designOrders: DesignOrder[];
+  designCatalog?: DesignItem[];
+  designServices?: DesignServicePackage[];
+  ebookCatalog?: EbookItem[];
   initialTab?: DesignTab;
   onClose: () => void;
   onCreateDesignOrder: (order: Omit<DesignOrder, 'id' | 'createdAt' | 'status' | 'isSample'>) => DesignOrder;
@@ -82,6 +86,9 @@ function getOrderKindLabel(kind: DesignOrder['kind']): string {
 export function DesignFlow({
   user,
   designOrders,
+  designCatalog,
+  designServices,
+  ebookCatalog,
   initialTab = 'jual',
   onClose,
   onCreateDesignOrder,
@@ -92,6 +99,19 @@ export function DesignFlow({
   const [activeTab, setActiveTab] = useState<DesignTab>(initialTab);
   const [selectedCategory, setSelectedCategory] = useState<DesignCategory>('Semua');
   const [selectedEbookCategory, setSelectedEbookCategory] = useState<EbookCategory>('Semua');
+
+  const visibleDesignItems = useMemo(
+    () => (designCatalog ?? DESIGN_CATALOG).filter((item) => item.active !== false),
+    [designCatalog]
+  );
+  const visibleServices = useMemo(
+    () => (designServices ?? DESIGN_SERVICE_PACKAGES).filter((pkg) => pkg.active !== false),
+    [designServices]
+  );
+  const visibleEbooks = useMemo(
+    () => (ebookCatalog ?? EBOOK_CATALOG).filter((item) => item.active !== false),
+    [ebookCatalog]
+  );
 
   // Purchase modal for "Jual Desain"
   const [selectedItem, setSelectedItem] = useState<DesignItem | null>(null);
@@ -111,7 +131,9 @@ export function DesignFlow({
   const [viewingOrderId, setViewingOrderId] = useState<string | null>(null);
 
   // Custom service form for "Jasa Desain"
-  const [serviceType, setServiceType] = useState<DesignServiceType>('logo');
+  const [serviceType, setServiceType] = useState<DesignServiceType | string>(
+    visibleServices[0]?.id || 'logo'
+  );
   const [customerName, setCustomerName] = useState(user.name || '');
   const [brief, setBrief] = useState('');
   const [deadline, setDeadline] = useState('');
@@ -119,14 +141,14 @@ export function DesignFlow({
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const filteredCatalog = useMemo(() => {
-    if (selectedCategory === 'Semua') return DESIGN_CATALOG;
-    return DESIGN_CATALOG.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+    if (selectedCategory === 'Semua') return visibleDesignItems;
+    return visibleDesignItems.filter((item) => item.category === selectedCategory);
+  }, [selectedCategory, visibleDesignItems]);
 
   const filteredEbooks = useMemo(() => {
-    if (selectedEbookCategory === 'Semua') return EBOOK_CATALOG;
-    return EBOOK_CATALOG.filter((item) => item.category === selectedEbookCategory);
-  }, [selectedEbookCategory]);
+    if (selectedEbookCategory === 'Semua') return visibleEbooks;
+    return visibleEbooks.filter((item) => item.category === selectedEbookCategory);
+  }, [selectedEbookCategory, visibleEbooks]);
 
   const activeOrdersCount = useMemo(
     () =>
@@ -142,8 +164,11 @@ export function DesignFlow({
   );
 
   const selectedServiceObj = useMemo(
-    () => DESIGN_SERVICE_PACKAGES.find((p) => p.id === serviceType) || DESIGN_SERVICE_PACKAGES[0],
-    [serviceType]
+    () =>
+      visibleServices.find((p) => p.id === serviceType) ||
+      visibleServices[0] ||
+      DESIGN_SERVICE_PACKAGES[0],
+    [serviceType, visibleServices]
   );
 
   const handleOpenBuyModal = (item: DesignItem) => {
@@ -438,7 +463,7 @@ export function DesignFlow({
                 </div>
 
                 <div className="space-y-2.5">
-                  {DESIGN_SERVICE_PACKAGES.map((pkg) => {
+                  {visibleServices.map((pkg) => {
                     const active = serviceType === pkg.id;
                     return (
                       <button
@@ -530,10 +555,10 @@ export function DesignFlow({
                   <select
                     id="design-service"
                     value={serviceType}
-                    onChange={(e) => setServiceType(e.target.value as DesignServiceType)}
+                    onChange={(e) => setServiceType(e.target.value)}
                     className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white focus:outline-none focus:border-[#E51E2B]"
                   >
-                    {DESIGN_SERVICE_PACKAGES.map((pkg) => (
+                    {visibleServices.map((pkg) => (
                       <option key={pkg.id} value={pkg.id} className="bg-[#1C1C1C] text-white">
                         {pkg.title} — {formatRupiah(pkg.priceMin)} s/d {formatRupiah(pkg.priceMax)} (Contoh)
                       </option>

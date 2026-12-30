@@ -244,6 +244,7 @@ export interface EbookItem {
   previewPages: EbookPreviewPage[];
   coverUrl?: string;
   svgCoverId?: 'workflow' | 'ridge';
+  active?: boolean;
   isSample: true;
 }
 
@@ -258,17 +259,19 @@ export interface DesignItem {
   imageUrl?: string;
   stickerPackId?: 'jalanan' | 'ekspresi';
   aspect: 'portrait' | 'square';
+  active?: boolean;
   isSample: true;
 }
 
 export interface DesignServicePackage {
-  id: DesignServiceType;
+  id: DesignServiceType | string;
   title: string;
   priceMin: number;
   priceMax: number;
   etaDays: string;
   description: string;
   deliverables: string;
+  active?: boolean;
   isSample: true;
 }
 
@@ -289,7 +292,68 @@ export interface DesignOrder {
   designItemId?: string;
   ebookId?: string;
   pageCount?: number;
-  serviceType?: DesignServiceType;
+  serviceType?: DesignServiceType | string;
+  isSample: true;
+}
+
+export type AdminTab =
+  | 'ringkasan'
+  | 'order'
+  | 'driver'
+  | 'desain'
+  | 'jasa'
+  | 'ebook'
+  | 'tarif'
+  | 'promo';
+
+export type AdminUnifiedOrderStatus = 'baru' | 'diproses' | 'selesai' | 'dibatalkan';
+
+export type AdminOrderService =
+  | 'motor'
+  | 'mobil'
+  | 'kurir'
+  | 'food'
+  | 'jual_desain'
+  | 'jasa_desain'
+  | 'jual_ebook';
+
+export interface AdminSeedOrder {
+  id: string;
+  createdAt: string;
+  service: Exclude<AdminOrderService, 'jual_desain' | 'jasa_desain' | 'jual_ebook'>;
+  customerName: string;
+  city: string;
+  routeOrItem: string;
+  driverName: string;
+  amount: number;
+  paymentMethod: string;
+  status: AdminUnifiedOrderStatus;
+  notes?: string;
+  isSample: true;
+}
+
+export type AdminDriverStatus = 'online' | 'offline' | 'sibuk';
+
+export interface AdminDriver {
+  id: string;
+  name: string;
+  vehicle: string;
+  plate: string;
+  rating: number;
+  city: string;
+  phone: string;
+  status: AdminDriverStatus;
+  isSample: true;
+}
+
+export interface AdminPromo {
+  id: string;
+  code: string;
+  title: string;
+  discountPercent: number;
+  services: AdminOrderService[];
+  validUntil: string;
+  active: boolean;
   isSample: true;
 }
 
@@ -322,4 +386,5 @@ export type BookingStage =
   | 'driver_bids'
   | 'active_trip'
   | 'food'
-  | 'desain';
+  | 'desain'
+  | 'admin';
