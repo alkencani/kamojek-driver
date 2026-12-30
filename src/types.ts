@@ -433,12 +433,19 @@ export interface AdminPromo {
   isSample: true;
 }
 
+export type NotificationOrderType = 'ride' | 'food' | 'design';
+
 export interface AppNotification {
   id: string;
   title: string;
   body: string;
   time: string;
   read: boolean;
+  orderId?: string;
+  orderType?: NotificationOrderType;
+  serviceLabel?: string;
+  statusLabel?: string;
+  isSample?: boolean;
 }
 
 export type SidebarPage =

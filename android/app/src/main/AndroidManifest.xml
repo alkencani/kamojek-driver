@@ -45,6 +45,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
+    <!-- Optional order notifications (Android 13+ runtime permission) & gentle vibration -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Android 11+ package visibility for external WhatsApp, Facebook, Instagram, browser, and phone links -->
     <queries>
         <intent>

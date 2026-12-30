@@ -21,6 +21,7 @@ import {
   Moon,
   LocateFixed,
   Loader2,
+  Bell,
 } from 'lucide-react';
 import {
   DEFAULT_INDONESIA_TARIFFS,
@@ -62,6 +63,7 @@ import {
   FoodOrder,
   FoodOrderStatus,
   FoodPaymentMethod,
+  NotificationOrderType,
   PaymentMethod,
   Place,
   RegionCity,
@@ -103,6 +105,14 @@ import { FoodFlow } from './components/FoodFlow';
 import { DesignFlow } from './components/DesignFlow';
 import { AdminDashboard } from './components/AdminDashboard';
 import { getAuthToken, isBackendConfigured, kamojekApi, setAuthToken } from './lib/api';
+import {
+  NotificationPermissionState,
+  dispatchOrderNotification,
+  ensureAndroidOrderChannel,
+  getNotificationPermissionStatus,
+  requestAppNotificationPermission,
+  subscribeNativeNotificationTap,
+} from './lib/notifications';
 import { useTheme } from './hooks/useTheme';
 
 const DEFAULT_USER: UserProfile = {
@@ -153,6 +163,8 @@ const STORAGE_KEYS = {
   orders: 'kamoj_v3_orders',
   savedPlaces: 'kamoj_v3_saved_places',
   notifications: 'kamoj_v3_notifications',
+  notificationSound: 'kamoj_v3_notification_sound',
+  notificationVibrate: 'kamoj_v3_notification_vibrate',
   driverOnline: 'kamoj_v3_driver_online',
   autoLocationEnabled: 'kamoj_v3_auto_location_enabled',
   regionId: 'kamoj_v3_region_id',
@@ -227,6 +239,14 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>(() =>
     loadStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
   );
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermissionState>('default');
+  const [notificationSoundEnabled, setNotificationSoundEnabled] = useState<boolean>(() =>
+    loadStorage(STORAGE_KEYS.notificationSound, true)
+  );
+  const [notificationVibrateEnabled, setNotificationVibrateEnabled] = useState<boolean>(() =>
+    loadStorage(STORAGE_KEYS.notificationVibrate, true)
+  );
   const [driverOnline, setDriverOnline] = useState<boolean>(() =>
     loadStorage(STORAGE_KEYS.driverOnline, false)
   );
@@ -286,7 +306,17 @@ export default function App() {
   const [isDraggingPickupPin, setIsDraggingPickupPin] = useState(false);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [driverOffers, setDriverOffers] = useState<DriverOffer[]>([]);
-  const [toast, setToast] = useState<{ id: number; title: string; body?: string } | null>(null);
+  const [toast, setToast] = useState<{
+    id: number;
+    title: string;
+    body?: string;
+    orderId?: string;
+    orderType?: NotificationOrderType;
+    serviceLabel?: string;
+    statusLabel?: string;
+    isSample?: boolean;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const bidTimersRef = useRef<number[]>([]);
 
   // Food state
@@ -384,6 +414,14 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.orders, orders), [orders]);
   useEffect(() => saveStorage(STORAGE_KEYS.savedPlaces, savedPlaces), [savedPlaces]);
   useEffect(() => saveStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
+  useEffect(
+    () => saveStorage(STORAGE_KEYS.notificationSound, notificationSoundEnabled),
+    [notificationSoundEnabled]
+  );
+  useEffect(
+    () => saveStorage(STORAGE_KEYS.notificationVibrate, notificationVibrateEnabled),
+    [notificationVibrateEnabled]
+  );
   useEffect(() => saveStorage(STORAGE_KEYS.driverOnline, driverOnline), [driverOnline]);
   useEffect(
     () => saveStorage(STORAGE_KEYS.autoLocationEnabled, autoLocationEnabled),
@@ -455,25 +493,197 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Helper toast notification (matches screenshot 20 style)
-  const pushToast = (title: string, body?: string) => {
-    const id = Date.now();
-    setToast({ id, title, body });
-    window.setTimeout(() => {
+  // Keep notification permission status synced + Android channel + native tap routing
+  useEffect(() => {
+    let mounted = true;
+    ensureAndroidOrderChannel().catch(() => {});
+    getNotificationPermissionStatus().then((status) => {
+      if (mounted) setNotificationPermission(status);
+    });
+    const unsubscribe = subscribeNativeNotificationTap(({ orderId, orderType }) => {
+      if (!orderType && !orderId) return;
+      if (orderType === 'design') {
+        handleOpenDesign('pesanan');
+        return;
+      }
+      if (orderType === 'food') {
+        if (orderId) setActiveFoodOrderId(orderId);
+        setStage('food');
+        return;
+      }
+      if (orderType === 'ride') {
+        setSecondaryPage('riwayat');
+      }
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Helper toast notification (KamOj top banner, stays visible above modals/panels)
+  const pushToast = (
+    title: string,
+    body?: string,
+    meta?: {
+      orderId?: string;
+      orderType?: NotificationOrderType;
+      serviceLabel?: string;
+      statusLabel?: string;
+      isSample?: boolean;
+    }
+  ) => {
+    const id = Date.now() + Math.floor(Math.random() * 100);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id, title, body, ...meta });
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
-    }, 3600);
+    }, 4500);
   };
 
-  const pushAppNotification = (title: string, body: string) => {
+  const pushAppNotification = (
+    title: string,
+    body: string,
+    meta?: {
+      orderId?: string;
+      orderType?: NotificationOrderType;
+      serviceLabel?: string;
+      statusLabel?: string;
+      isSample?: boolean;
+    }
+  ) => {
     const item: AppNotification = {
-      id: `n-${Date.now()}`,
+      id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       title,
       body,
       time: new Date().toISOString(),
       read: false,
+      orderId: meta?.orderId,
+      orderType: meta?.orderType,
+      serviceLabel: meta?.serviceLabel,
+      statusLabel: meta?.statusLabel,
+      isSample: meta?.isSample,
     };
-    setNotifications((prev) => [item, ...prev].slice(0, 30));
-    pushToast(title, body);
+    setNotifications((prev) => [item, ...prev].slice(0, 50));
+    pushToast(title, body, meta);
+    dispatchOrderNotification({
+      title,
+      body,
+      orderId: meta?.orderId,
+      orderType: meta?.orderType,
+      serviceLabel: meta?.serviceLabel,
+      statusLabel: meta?.statusLabel,
+      soundEnabled: notificationSoundEnabled,
+      vibrateEnabled: notificationVibrateEnabled,
+    }).catch(() => {});
+  };
+
+  const handleOpenNotificationOrder = (n: AppNotification) => {
+    setNotifications((prev) =>
+      prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
+    );
+    setSecondaryPage(null);
+    if (n.orderType === 'design') {
+      handleOpenDesign('pesanan');
+      return;
+    }
+    if (n.orderType === 'food') {
+      const exists = n.orderId && foodOrders.some((o) => o.id === n.orderId);
+      if (exists && n.orderId) {
+        setActiveFoodOrderId(n.orderId);
+        setStage('food');
+      } else {
+        setSecondaryPage('riwayat');
+      }
+      return;
+    }
+    if (n.orderType === 'ride') {
+      const matched = n.orderId ? orders.find((o) => o.id === n.orderId) : undefined;
+      if (
+        matched &&
+        (matched.status === 'menuju_jemput' || matched.status === 'dalam_perjalanan')
+      ) {
+        setActiveOrderId(matched.id);
+        setStage('active_trip');
+      } else if (matched && matched.status === 'mencari') {
+        setActiveOrderId(matched.id);
+        setStage('driver_bids');
+      } else {
+        setSecondaryPage('riwayat');
+      }
+      return;
+    }
+    setSecondaryPage('riwayat');
+  };
+
+  const handleRequestNotificationPermission = async () => {
+    const next = await requestAppNotificationPermission();
+    setNotificationPermission(next);
+    if (next === 'granted') {
+      pushToast(
+        'Notifikasi order diaktifkan',
+        'Pemberitahuan order baru & status siap tampil di perangkat Anda.'
+      );
+    } else if (next === 'denied') {
+      pushToast(
+        'Izin notifikasi ditolak',
+        'Banner in-app KamOj tetap aktif. Anda bisa mengizinkannya lewat pengaturan HP/browser.'
+      );
+    } else {
+      pushToast(
+        'Notifikasi in-app aktif',
+        'Perangkat ini memakai banner & bunyi/getar di dalam aplikasi.'
+      );
+    }
+  };
+
+  const testNotifCounterRef = useRef(0);
+  const handleTestNotification = () => {
+    const samples: Array<{
+      title: string;
+      body: string;
+      orderId: string;
+      orderType: NotificationOrderType;
+      serviceLabel: string;
+      statusLabel: string;
+    }> = [
+      {
+        title: 'Test notifikasi: Driver menuju jemput',
+        body: 'Contoh simulasi — Budi Santoso (Honda Vario) menuju lokasi Anda dalam ±3 menit.',
+        orderId: 'KMO-TEST01',
+        orderType: 'ride',
+        serviceLabel: 'Motor',
+        statusLabel: 'Menuju jemput',
+      },
+      {
+        title: 'Test notifikasi: Pesanan Food disiapkan',
+        body: 'Contoh simulasi — Warung KamOj sedang menyiapkan pesanan Anda.',
+        orderId: 'KMF-TEST02',
+        orderType: 'food',
+        serviceLabel: 'Food',
+        statusLabel: 'Disiapkan',
+      },
+      {
+        title: 'Test notifikasi: Pesanan Video baru',
+        body: 'Contoh simulasi — Video Promo Flash 15s masuk antrian menunggu konfirmasi.',
+        orderId: 'KMV-TEST03',
+        orderType: 'design',
+        serviceLabel: 'Jual Video',
+        statusLabel: 'Menunggu konfirmasi',
+      },
+    ];
+    const sample = samples[testNotifCounterRef.current % samples.length];
+    testNotifCounterRef.current += 1;
+    pushAppNotification(sample.title, sample.body, {
+      orderId: sample.orderId,
+      orderType: sample.orderType,
+      serviceLabel: sample.serviceLabel,
+      statusLabel: sample.statusLabel,
+      isSample: true,
+    });
   };
 
   // Fetch road route from free public OSRM with instant straight-line fallback
@@ -594,9 +804,29 @@ export default function App() {
         .getOrderStatus(activeOrderId)
         .then((res) => {
           const nextStatus = mapServerStatus(res.status);
+          const prevOrder = orders.find((o) => o.id === activeOrderId);
           setOrders((prev) =>
             prev.map((o) => (o.id === activeOrderId ? { ...o, status: nextStatus } : o))
           );
+          if (prevOrder && prevOrder.status !== nextStatus) {
+            const labelMap: Record<RideOrder['status'], string> = {
+              mencari: 'Mencari driver',
+              menuju_jemput: 'Menuju jemput',
+              dalam_perjalanan: 'Dalam perjalanan',
+              selesai: 'Selesai',
+              dibatalkan: 'Dibatalkan',
+            };
+            pushAppNotification(
+              `Status order ${prevOrder.vehicleName} diperbarui`,
+              `Pesanan ${prevOrder.id} sekarang: ${labelMap[nextStatus]}.`,
+              {
+                orderId: prevOrder.id,
+                orderType: 'ride',
+                serviceLabel: prevOrder.vehicleName,
+                statusLabel: labelMap[nextStatus],
+              }
+            );
+          }
           if (nextStatus === 'menuju_jemput' || nextStatus === 'dalam_perjalanan') {
             setStage('active_trip');
           }
@@ -748,7 +978,14 @@ export default function App() {
         setStage('active_trip');
         pushAppNotification(
           'Driver otomatis ditemukan',
-          `${offer.driverName} (${offer.vehicleModel}) menerima tarif ${formatRupiah(offer.price)}.`
+          `${offer.driverName} (${offer.vehicleModel}) menerima tarif ${formatRupiah(offer.price)}.`,
+          {
+            orderId: targetOrderId || undefined,
+            orderType: 'ride',
+            serviceLabel: vehicleId === 'mobil' ? 'Mobil' : vehicleId === 'kurir' ? 'Kurir' : 'Motor',
+            statusLabel: 'Menuju jemput',
+            isSample: true,
+          }
         );
         return;
       }
@@ -961,8 +1198,15 @@ export default function App() {
     setActiveOrderId(orderId);
     setStage('driver_bids');
     pushAppNotification(
-      'Permintaan dikirim',
-      `Mencari driver ${activeVehicleObj.name} dengan tarif ${formatRupiah(fare)}.`
+      'Order baru dikirim',
+      `Mencari driver ${activeVehicleObj.name} dengan tarif ${formatRupiah(fare)}.`,
+      {
+        orderId,
+        orderType: 'ride',
+        serviceLabel: activeVehicleObj.name,
+        statusLabel: 'Mencari driver',
+        isSample: true,
+      }
     );
 
     // Optional real backend sync when VITE_API_URL is configured and user has an active session token.
@@ -1040,7 +1284,14 @@ export default function App() {
     setStage('active_trip');
     pushAppNotification(
       'Driver menuju lokasi Anda',
-      `${offer.driverName} (${offer.vehicleModel}) tiba dalam ±${offer.etaMin} menit.`
+      `${offer.driverName} (${offer.vehicleModel}) tiba dalam ±${offer.etaMin} menit.`,
+      {
+        orderId: activeOrderId,
+        orderType: 'ride',
+        serviceLabel: activeVehicleObj.name,
+        statusLabel: 'Menuju jemput',
+        isSample: true,
+      }
     );
   };
 
@@ -1052,10 +1303,12 @@ export default function App() {
 
   const handleCancelRequest = (reason: string) => {
     clearBidTimers();
-    if (activeOrderId) {
+    const cancelledId = activeOrderId;
+    const cancelledOrder = cancelledId ? orders.find((o) => o.id === cancelledId) : undefined;
+    if (cancelledId) {
       setOrders((prev) =>
         prev.map((o) =>
-          o.id === activeOrderId
+          o.id === cancelledId
             ? { ...o, status: 'dibatalkan', cancelReason: reason }
             : o
         )
@@ -1064,16 +1317,37 @@ export default function App() {
     setActiveOrderId(null);
     setDriverOffers([]);
     setStage('home');
-    pushToast('Permintaan dibatalkan', reason);
+    pushAppNotification(
+      'Pesanan dibatalkan',
+      reason,
+      {
+        orderId: cancelledId || undefined,
+        orderType: 'ride',
+        serviceLabel: cancelledOrder?.vehicleName || activeVehicleObj.name,
+        statusLabel: 'Dibatalkan',
+        isSample: true,
+      }
+    );
   };
 
   const handleCompleteTrip = () => {
     if (!activeOrderId) return;
+    const completedOrder = orders.find((o) => o.id === activeOrderId);
     setOrders((prev) =>
       prev.map((o) => (o.id === activeOrderId ? { ...o, status: 'selesai' } : o))
     );
     setUser((prev) => ({ ...prev, tripCount: prev.tripCount + 1 }));
-    pushAppNotification('Perjalanan selesai', 'Terima kasih telah menggunakan KamOjek!');
+    pushAppNotification(
+      'Perjalanan selesai',
+      'Terima kasih telah menggunakan KamOjek!',
+      {
+        orderId: activeOrderId,
+        orderType: 'ride',
+        serviceLabel: completedOrder?.vehicleName || activeVehicleObj.name,
+        statusLabel: 'Selesai',
+        isSample: true,
+      }
+    );
     setActiveOrderId(null);
     setDestination(null);
     setCustomFare(null);
@@ -1147,7 +1421,14 @@ export default function App() {
     setFoodCart([]);
     pushAppNotification(
       'Pesanan Food diterima',
-      `${params.restaurant.name} sedang memproses pesanan ${formatRupiah(params.total)}.`
+      `${params.restaurant.name} sedang memproses pesanan ${formatRupiah(params.total)}.`,
+      {
+        orderId,
+        orderType: 'food',
+        serviceLabel: 'Food',
+        statusLabel: 'Diterima',
+        isSample: true,
+      }
     );
   };
 
@@ -1158,29 +1439,74 @@ export default function App() {
     );
     if (!target) return;
     if (nextStatus === 'disiapkan') {
-      pushToast('Pesanan sedang disiapkan', `${target.restaurantName} menyiapkan makanan Anda.`);
+      pushAppNotification(
+        'Pesanan Food disiapkan',
+        `${target.restaurantName} menyiapkan makanan Anda.`,
+        {
+          orderId,
+          orderType: 'food',
+          serviceLabel: 'Food',
+          statusLabel: 'Disiapkan',
+          isSample: true,
+        }
+      );
     } else if (nextStatus === 'diambil') {
-      pushToast('Driver mengambil pesanan', `${target.driverName || 'Driver KamOjek'} sudah di restoran.`);
+      pushAppNotification(
+        'Driver mengambil pesanan Food',
+        `${target.driverName || 'Driver KamOjek'} sudah di restoran.`,
+        {
+          orderId,
+          orderType: 'food',
+          serviceLabel: 'Food',
+          statusLabel: 'Diambil',
+          isSample: true,
+        }
+      );
     } else if (nextStatus === 'diantar') {
       pushAppNotification(
-        'Pesanan sedang diantar',
-        `${target.driverName || 'Driver'} menuju alamat Anda di ${target.deliveryAddress.name}.`
+        'Pesanan Food sedang diantar',
+        `${target.driverName || 'Driver'} menuju alamat Anda di ${target.deliveryAddress.name}.`,
+        {
+          orderId,
+          orderType: 'food',
+          serviceLabel: 'Food',
+          statusLabel: 'Diantar',
+          isSample: true,
+        }
       );
     } else if (nextStatus === 'selesai') {
       setUser((prev) => ({ ...prev, tripCount: prev.tripCount + 1 }));
       pushAppNotification(
         'Pesanan Food selesai',
-        `Selamat menikmati hidangan dari ${target.restaurantName}!`
+        `Selamat menikmati hidangan dari ${target.restaurantName}!`,
+        {
+          orderId,
+          orderType: 'food',
+          serviceLabel: 'Food',
+          statusLabel: 'Selesai',
+          isSample: true,
+        }
       );
     }
   };
 
   const handleCancelFoodOrder = (orderId: string) => {
+    const target = foodOrders.find((o) => o.id === orderId);
     setFoodOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: 'dibatalkan' } : o))
     );
     setActiveFoodOrderId(null);
-    pushToast('Pesanan Food dibatalkan');
+    pushAppNotification(
+      'Pesanan Food dibatalkan',
+      target ? `${target.restaurantName} dibatalkan.` : 'Pesanan Food Anda dibatalkan.',
+      {
+        orderId,
+        orderType: 'food',
+        serviceLabel: 'Food',
+        statusLabel: 'Dibatalkan',
+        isSample: true,
+      }
+    );
   };
 
   // Design handlers (localStorage simulation)
@@ -1221,17 +1547,26 @@ export default function App() {
       isSample: true,
     };
     setDesignOrders((prev) => [order, ...prev]);
-    const label =
+    const serviceLabel =
       input.kind === 'jual_ebook'
-        ? 'Ebook'
+        ? 'Jual Ebook'
         : input.kind === 'jual_video'
-          ? 'Video'
+          ? 'Jual Video'
           : input.kind === 'jasa_video'
             ? 'Jasa Video'
-            : 'Desain';
+            : input.kind === 'jual_desain'
+              ? 'Jual Desain'
+              : 'Jasa Desain';
     pushAppNotification(
-      `Pesanan ${label} dibuat (simulasi)`,
-      `${order.id} · ${order.title} — status menunggu konfirmasi.`
+      `Pesanan ${serviceLabel} dibuat`,
+      `${order.title} — status menunggu konfirmasi (simulasi).`,
+      {
+        orderId: order.id,
+        orderType: 'design',
+        serviceLabel,
+        statusLabel: 'Menunggu konfirmasi',
+        isSample: true,
+      }
     );
     return order;
   };
@@ -1242,27 +1577,70 @@ export default function App() {
       prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
     );
     if (!target) return;
+    const serviceLabel =
+      target.kind === 'jual_ebook'
+        ? 'Jual Ebook'
+        : target.kind === 'jual_video'
+          ? 'Jual Video'
+          : target.kind === 'jasa_video'
+            ? 'Jasa Video'
+            : target.kind === 'jual_desain'
+              ? 'Jual Desain'
+              : 'Jasa Desain';
     if (nextStatus === 'diproses') {
-      pushToast('Status diperbarui (Demo)', `${target.id} sekarang Diproses.`);
-    } else if (nextStatus === 'selesai') {
-      const doneLabel =
-        target.kind === 'jual_ebook'
-          ? 'Ebook'
-          : target.kind === 'jual_video' || target.kind === 'jasa_video'
-            ? 'Video'
-            : 'Desain';
       pushAppNotification(
-        `Pesanan ${doneLabel} selesai (simulasi)`,
-        `${target.id} · ${target.title} ditandai selesai.`
+        `Pesanan ${serviceLabel} diproses`,
+        `${target.title} sedang dikerjakan (simulasi).`,
+        {
+          orderId: target.id,
+          orderType: 'design',
+          serviceLabel,
+          statusLabel: 'Diproses',
+          isSample: true,
+        }
+      );
+    } else if (nextStatus === 'selesai') {
+      pushAppNotification(
+        `Pesanan ${serviceLabel} selesai`,
+        `${target.title} ditandai selesai (simulasi).`,
+        {
+          orderId: target.id,
+          orderType: 'design',
+          serviceLabel,
+          statusLabel: 'Selesai',
+          isSample: true,
+        }
       );
     }
   };
 
   const handleCancelDesignOrder = (orderId: string) => {
+    const target = designOrders.find((o) => o.id === orderId);
     setDesignOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: 'dibatalkan' } : o))
     );
-    pushToast('Pesanan dibatalkan');
+    const serviceLabel = target
+      ? target.kind === 'jual_ebook'
+        ? 'Jual Ebook'
+        : target.kind === 'jual_video'
+          ? 'Jual Video'
+          : target.kind === 'jasa_video'
+            ? 'Jasa Video'
+            : target.kind === 'jual_desain'
+              ? 'Jual Desain'
+              : 'Jasa Desain'
+      : 'Desain';
+    pushAppNotification(
+      `Pesanan ${serviceLabel} dibatalkan`,
+      target ? `${target.title} dibatalkan (simulasi).` : 'Pesanan dibatalkan.',
+      {
+        orderId,
+        orderType: 'design',
+        serviceLabel,
+        statusLabel: 'Dibatalkan',
+        isSample: true,
+      }
+    );
   };
 
   const quickSuggestions: Place[] = useMemo(() => {
@@ -1295,22 +1673,63 @@ export default function App() {
         onDraggingChange={setIsDraggingPickupPin}
       />
 
-      {/* TOP NOTIFICATION TOAST (matches screenshot 20) */}
+      {/* TOP ORDER NOTIFICATION BANNER / TOAST */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[1400] w-[min(380px,92vw)] rounded-2xl bg-[#262626]/95 backdrop-blur-md border border-white/12 px-4 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.6)] flex items-start gap-3 transition-opacity duration-200 ease-out ${
-            isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          }`}
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[1400] w-[min(390px,92vw)] rounded-2xl bg-[#262626]/95 backdrop-blur-md px-4 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.6)] flex items-start gap-3 transition-opacity duration-200 ease-out border ${
+            toast.orderId ? 'border-[#E51E2B]/65' : 'border-white/12'
+          } ${isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
         >
           <KamOjEmblem className="w-8 h-8 shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              const target = toast;
+              setToast(null);
+              if (target.orderType || target.orderId) {
+                handleOpenNotificationOrder({
+                  id: `toast-${target.id}`,
+                  title: target.title,
+                  body: target.body || '',
+                  time: new Date().toISOString(),
+                  read: true,
+                  orderId: target.orderId,
+                  orderType: target.orderType,
+                  serviceLabel: target.serviceLabel,
+                  statusLabel: target.statusLabel,
+                  isSample: target.isSample,
+                });
+              }
+            }}
+            className="flex-1 min-w-0 text-left"
+          >
             <div className="text-sm font-bold text-white leading-tight">{toast.title}</div>
-            {toast.body && (
-              <div className="text-xs text-white/75 mt-0.5 leading-snug">{toast.body}</div>
+            {(toast.orderId || toast.serviceLabel || toast.statusLabel || toast.isSample) && (
+              <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] font-bold">
+                {toast.orderId && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#181818] text-white/90 border border-white/10 tabular-nums">
+                    {toast.orderId}
+                  </span>
+                )}
+                {toast.serviceLabel && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#2E1417] text-[#FF6B74] border border-[#E51E2B]/35">
+                    {toast.serviceLabel}
+                  </span>
+                )}
+                {toast.statusLabel && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#181818] text-white/75 border border-white/10">
+                    {toast.statusLabel}
+                  </span>
+                )}
+                {toast.isSample && <span className="text-white/50 font-semibold">Simulasi</span>}
+              </div>
             )}
-          </div>
+            {toast.body && (
+              <div className="text-xs text-white/75 mt-1 leading-snug">{toast.body}</div>
+            )}
+          </button>
           <button
             type="button"
             aria-label="Tutup notifikasi"
@@ -1371,13 +1790,32 @@ export default function App() {
         </div>
       ) : null}
 
-      {/* Clear Theme Toggle Button (top-right, home only — clean customer header) */}
+      {/* Notification Bell + Theme Toggle (top-right, home only — clean customer header) */}
       {stage === 'home' && (
         <div
-          className={`fixed top-4 right-4 z-[600] flex items-center transition-opacity duration-200 ease-out ${
+          className={`fixed top-4 right-4 z-[600] flex items-center gap-2 transition-opacity duration-200 ease-out ${
             isDraggingPickupPin ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
+          <button
+            type="button"
+            onClick={() => setSecondaryPage('notifikasi')}
+            aria-label={
+              unreadCount > 0
+                ? `Notifikasi (${unreadCount} belum dibaca)`
+                : 'Buka notifikasi'
+            }
+            title="Notifikasi Order"
+            className="relative w-10 h-10 rounded-full bg-[#1F1F1F]/95 backdrop-blur-md border border-white/12 shadow-lg text-white hover:bg-[#2C2C2C] flex items-center justify-center transition-colors"
+          >
+            <Bell className="w-4 h-4 shrink-0" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E51E2B] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-[#141414] leading-none tabular-nums kamoj-keep-white">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={toggleTheme}
@@ -2092,7 +2530,29 @@ export default function App() {
                   : status === 'baru'
                     ? 'mencari'
                     : 'dalam_perjalanan';
+            const target = orders.find((o) => o.id === id);
             setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: mapped } : o)));
+            if (target) {
+              const stLabel =
+                status === 'selesai'
+                  ? 'Selesai'
+                  : status === 'dibatalkan'
+                    ? 'Dibatalkan'
+                    : status === 'baru'
+                      ? 'Mencari driver'
+                      : 'Dalam perjalanan';
+              pushAppNotification(
+                `Status ${target.vehicleName} diperbarui`,
+                `Pesanan ${id} sekarang: ${stLabel}.`,
+                {
+                  orderId: id,
+                  orderType: 'ride',
+                  serviceLabel: target.vehicleName,
+                  statusLabel: stLabel,
+                  isSample: true,
+                }
+              );
+            }
           }}
           onUpdateFoodOrderStatus={(id, status: AdminUnifiedOrderStatus) => {
             const mapped: FoodOrder['status'] =
@@ -2103,7 +2563,29 @@ export default function App() {
                   : status === 'baru'
                     ? 'diterima'
                     : 'disiapkan';
+            const target = foodOrders.find((o) => o.id === id);
             setFoodOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: mapped } : o)));
+            if (target) {
+              const stLabel =
+                status === 'selesai'
+                  ? 'Selesai'
+                  : status === 'dibatalkan'
+                    ? 'Dibatalkan'
+                    : status === 'baru'
+                      ? 'Diterima'
+                      : 'Disiapkan';
+              pushAppNotification(
+                'Status pesanan Food diperbarui',
+                `${target.restaurantName} sekarang: ${stLabel}.`,
+                {
+                  orderId: id,
+                  orderType: 'food',
+                  serviceLabel: 'Food',
+                  statusLabel: stLabel,
+                  isSample: true,
+                }
+              );
+            }
           }}
           onUpdateDesignOrderStatus={(id, status: AdminUnifiedOrderStatus) => {
             const mapped: DesignOrder['status'] =
@@ -2114,9 +2596,41 @@ export default function App() {
                   : status === 'baru'
                     ? 'menunggu_konfirmasi'
                     : 'diproses';
+            const target = designOrders.find((o) => o.id === id);
             setDesignOrders((prev) =>
               prev.map((o) => (o.id === id ? { ...o, status: mapped } : o))
             );
+            if (target) {
+              const serviceLabel =
+                target.kind === 'jual_ebook'
+                  ? 'Jual Ebook'
+                  : target.kind === 'jual_video'
+                    ? 'Jual Video'
+                    : target.kind === 'jasa_video'
+                      ? 'Jasa Video'
+                      : target.kind === 'jual_desain'
+                        ? 'Jual Desain'
+                        : 'Jasa Desain';
+              const stLabel =
+                status === 'selesai'
+                  ? 'Selesai'
+                  : status === 'dibatalkan'
+                    ? 'Dibatalkan'
+                    : status === 'baru'
+                      ? 'Menunggu konfirmasi'
+                      : 'Diproses';
+              pushAppNotification(
+                `Status ${serviceLabel} diperbarui`,
+                `${target.title} sekarang: ${stLabel} (simulasi).`,
+                {
+                  orderId: id,
+                  orderType: 'design',
+                  serviceLabel,
+                  statusLabel: stLabel,
+                  isSample: true,
+                }
+              );
+            }
           }}
           seedOrders={adminSeedOrders}
           onUpdateSeedOrderStatus={(id, status) => {
@@ -2350,6 +2864,28 @@ export default function App() {
           onMarkNotificationsRead={() =>
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
           }
+          onMarkSingleNotificationRead={(id) =>
+            setNotifications((prev) =>
+              prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+            )
+          }
+          onDeleteNotification={(id) =>
+            setNotifications((prev) => prev.filter((n) => n.id !== id))
+          }
+          onClearAllNotifications={() => {
+            setNotifications([]);
+            pushToast('Semua notifikasi dihapus');
+          }}
+          onOpenNotificationOrder={handleOpenNotificationOrder}
+          notificationPermission={notificationPermission}
+          notificationSoundEnabled={notificationSoundEnabled}
+          notificationVibrateEnabled={notificationVibrateEnabled}
+          onToggleNotificationSound={() => setNotificationSoundEnabled((v) => !v)}
+          onToggleNotificationVibrate={() => setNotificationVibrateEnabled((v) => !v)}
+          onRequestNotificationPermission={() => {
+            handleRequestNotificationPermission().catch(() => {});
+          }}
+          onTestNotification={handleTestNotification}
           onUpdateUser={(updates) => setUser((prev) => ({ ...prev, ...updates }))}
           onSaveTariffOverride={(regionKey, table) => {
             setTariffOverrides((prev) => ({ ...prev, [regionKey]: table }));
@@ -2375,6 +2911,7 @@ export default function App() {
             });
           }}
           onDriverAcceptOrder={(orderId) => {
+            const target = orders.find((o) => o.id === orderId);
             setOrders((prev) =>
               prev.map((o) =>
                 o.id === orderId
@@ -2382,13 +2919,34 @@ export default function App() {
                   : o
               )
             );
-            pushToast('Order diambil!', 'Segera menuju titik penjemputan.');
+            pushAppNotification(
+              'Order diambil driver',
+              'Segera menuju titik penjemputan.',
+              {
+                orderId,
+                orderType: 'ride',
+                serviceLabel: target?.vehicleName || 'Motor',
+                statusLabel: 'Menuju jemput',
+                isSample: true,
+              }
+            );
           }}
           onDriverCompleteOrder={(orderId) => {
+            const target = orders.find((o) => o.id === orderId);
             setOrders((prev) =>
               prev.map((o) => (o.id === orderId ? { ...o, status: 'selesai' } : o))
             );
-            pushToast('Order selesai!', 'Terima kasih sudah melayani penumpang KamOjek.');
+            pushAppNotification(
+              'Order selesai',
+              'Terima kasih sudah melayani penumpang KamOjek.',
+              {
+                orderId,
+                orderType: 'ride',
+                serviceLabel: target?.vehicleName || 'Motor',
+                statusLabel: 'Selesai',
+                isSample: true,
+              }
+            );
           }}
           onStartIntercity={handleStartIntercity}
           onTriggerToast={(msg) => pushToast(msg)}

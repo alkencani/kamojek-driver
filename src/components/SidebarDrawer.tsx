@@ -230,7 +230,7 @@ export function SidebarDrawer({
                 <span className="text-white/55 shrink-0">{item.icon}</span>
                 <span className="flex-1 truncate">{item.label}</span>
                 {item.meta && (
-                  <span className="text-xs font-bold text-[#E51E2B] tabular-nums">
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#E51E2B] text-white text-[11px] font-extrabold flex items-center justify-center tabular-nums kamoj-keep-white">
                     {item.meta}
                   </span>
                 )}

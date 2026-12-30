@@ -25,6 +25,7 @@
     "@capacitor/android": "7.6.11",
     "@capacitor/cli": "7.6.11",
     "@capacitor/core": "7.6.11",
+    "@capacitor/local-notifications": "^7.0.0",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/bcryptjs": "^2.4.6",

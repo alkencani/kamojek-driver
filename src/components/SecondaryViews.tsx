@@ -16,6 +16,12 @@ import {
   Power,
   RotateCcw,
   Sliders,
+  BellRing,
+  Check,
+  Volume2,
+  VolumeX,
+  Vibrate,
+  ChevronRight,
 } from 'lucide-react';
 import {
   DEFAULT_INDONESIA_TARIFFS,
@@ -40,6 +46,7 @@ import {
   VehicleTariff,
 } from '../types';
 import { formatDistance, formatPhoneDisplay, formatRupiah, formatShortDate } from '../utils/format';
+import { NotificationPermissionState } from '../lib/notifications';
 import { KAMOJ_SOCIAL_LINKS, ServiceLineIcon, SocialLinksRow, WhatsAppBrandIcon } from './Icons';
 
 interface SecondaryViewsProps {
@@ -58,6 +65,17 @@ interface SecondaryViewsProps {
   onRemoveSavedPlace: (id: string) => void;
   onPickSavedPlace: (place: Place) => void;
   onMarkNotificationsRead: () => void;
+  onMarkSingleNotificationRead: (id: string) => void;
+  onDeleteNotification: (id: string) => void;
+  onClearAllNotifications: () => void;
+  onOpenNotificationOrder: (notification: AppNotification) => void;
+  notificationPermission: NotificationPermissionState;
+  notificationSoundEnabled: boolean;
+  notificationVibrateEnabled: boolean;
+  onToggleNotificationSound: () => void;
+  onToggleNotificationVibrate: () => void;
+  onRequestNotificationPermission: () => void;
+  onTestNotification: () => void;
   onUpdateUser: (updates: Partial<UserProfile>) => void;
   onSaveTariffOverride: (regionKey: string, table: RegionTariffTable) => void;
   onResetTariffOverride: (regionKey: string) => void;
@@ -94,6 +112,17 @@ export function SecondaryViews({
   onRemoveSavedPlace,
   onPickSavedPlace,
   onMarkNotificationsRead,
+  onMarkSingleNotificationRead,
+  onDeleteNotification,
+  onClearAllNotifications,
+  onOpenNotificationOrder,
+  notificationPermission,
+  notificationSoundEnabled,
+  notificationVibrateEnabled,
+  onToggleNotificationSound,
+  onToggleNotificationVibrate,
+  onRequestNotificationPermission,
+  onTestNotification,
   onUpdateUser,
   onSaveTariffOverride,
   onResetTariffOverride,
@@ -189,14 +218,26 @@ export function SecondaryViews({
           <h2 className="text-xl font-extrabold text-white tracking-tight flex-1 truncate">
             {titles[page]}
           </h2>
-          {page === 'notifikasi' && notifications.some((n) => !n.read) && (
-            <button
-              type="button"
-              onClick={onMarkNotificationsRead}
-              className="text-xs font-bold text-[#FF6B74] hover:underline whitespace-nowrap shrink-0"
-            >
-              Tandai dibaca
-            </button>
+          {page === 'notifikasi' && notifications.length > 0 && (
+            <div className="flex items-center gap-2.5 shrink-0">
+              {notifications.some((n) => !n.read) && (
+                <button
+                  type="button"
+                  onClick={onMarkNotificationsRead}
+                  className="text-xs font-bold text-[#FF6B74] hover:underline whitespace-nowrap"
+                >
+                  Tandai dibaca
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClearAllNotifications}
+                aria-label="Hapus semua notifikasi"
+                className="text-xs font-semibold text-white/55 hover:text-red-400 whitespace-nowrap"
+              >
+                Hapus
+              </button>
+            </div>
           )}
         </div>
 
@@ -412,34 +453,191 @@ export function SecondaryViews({
 
           {/* NOTIFIKASI */}
           {page === 'notifikasi' && (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {/* Notification control & permission card */}
+              <div className="p-4 rounded-2xl bg-[#242424] border border-white/[0.08] space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        notificationPermission === 'granted'
+                          ? 'bg-[#16A34A]/20 text-[#22C55E]'
+                          : 'bg-[#E51E2B]/15 text-[#FF6B74]'
+                      }`}
+                    >
+                      <BellRing className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-white">
+                        {notificationPermission === 'granted'
+                          ? 'Notifikasi sistem aktif'
+                          : notificationPermission === 'denied'
+                            ? 'Izin notifikasi ditolak'
+                            : 'Notifikasi order KamOjek'}
+                      </div>
+                      <p className="text-[11px] text-white/60 leading-snug mt-0.5">
+                        {notificationPermission === 'granted'
+                          ? 'Order baru & perubahan status tampil di perangkat + banner KamOj (simulasi lokal).'
+                          : notificationPermission === 'denied'
+                            ? 'Banner in-app tetap aktif. Aktifkan izin di pengaturan browser/HP untuk notifikasi sistem.'
+                            : 'Aktifkan agar info order baru & status tampil walau layar sedang berpindah. Daftar disimpan lokal.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {notificationPermission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={onRequestNotificationPermission}
+                      className="flex-1 min-w-[140px] min-h-[42px] px-3.5 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Aktifkan notifikasi</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onTestNotification}
+                    className="flex-1 min-w-[140px] min-h-[42px] px-3.5 rounded-xl bg-[#2E2E2E] hover:bg-[#3A3A3A] text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-white/10 transition-colors"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    <span>Test notifikasi</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationSound}
+                    aria-pressed={notificationSoundEnabled}
+                    className={`flex-1 min-h-[36px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationSoundEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1F1F1F] border-white/10 text-white/55'
+                    }`}
+                  >
+                    {notificationSoundEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    )}
+                    <span>Bunyi: {notificationSoundEnabled ? 'Aktif' : 'Mati'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationVibrate}
+                    aria-pressed={notificationVibrateEnabled}
+                    className={`flex-1 min-h-[36px] px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationVibrateEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1F1F1F] border-white/10 text-white/55'
+                    }`}
+                  >
+                    <Vibrate
+                      className={`w-3.5 h-3.5 ${notificationVibrateEnabled ? 'text-[#E51E2B]' : ''}`}
+                    />
+                    <span>Getar: {notificationVibrateEnabled ? 'Aktif' : 'Mati'}</span>
+                  </button>
+                </div>
+              </div>
+
               {notifications.length === 0 ? (
-                <div className="py-16 text-center text-sm text-white/50">
-                  Belum ada notifikasi.
+                <div className="py-12 text-center space-y-2">
+                  <Bell className="w-9 h-9 text-white/25 mx-auto" />
+                  <p className="text-sm font-semibold text-white/70">Belum ada notifikasi order</p>
+                  <p className="text-xs text-white/45">
+                    Ketuk &ldquo;Test notifikasi&rdquo; di atas atau buat pesanan untuk melihat notifikasi contoh.
+                  </p>
                 </div>
               ) : (
                 notifications.map((n) => (
-                  <div
+                  <article
                     key={n.id}
-                    className={`p-4 rounded-2xl border ${
+                    className={`rounded-2xl border overflow-hidden transition-colors ${
                       n.read
-                        ? 'bg-[#222222] border-white/[0.05]'
-                        : 'bg-[#2E1417] border-[#E51E2B]/35'
+                        ? 'bg-[#222222] border-white/[0.06]'
+                        : 'bg-[#2E1417] border-[#E51E2B]/45'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <Bell className="w-4 h-4 text-[#FF6B74] shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-sm font-bold text-white">{n.title}</div>
-                          <p className="text-xs text-white/70 mt-1 leading-relaxed">{n.body}</p>
-                        </div>
-                      </div>
-                      <span className="text-[11px] text-white/45 whitespace-nowrap shrink-0 tabular-nums">
-                        {formatShortDate(n.time)}
+                    <button
+                      type="button"
+                      onClick={() => onOpenNotificationOrder(n)}
+                      className="w-full p-4 text-left flex items-start gap-3 hover:bg-white/[0.03] transition-colors"
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                          n.read
+                            ? 'bg-[#303030] text-white/55'
+                            : 'bg-[#E51E2B] text-white kamoj-keep-white'
+                        }`}
+                      >
+                        <Bell className="w-4 h-4" />
                       </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-sm font-bold text-white leading-snug">
+                            {n.title}
+                          </div>
+                          <span className="text-[10px] text-white/45 whitespace-nowrap shrink-0 tabular-nums mt-0.5">
+                            {formatShortDate(n.time)}
+                          </span>
+                        </div>
+                        {(n.orderId || n.serviceLabel || n.statusLabel || n.isSample) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px] font-bold">
+                            {n.orderId && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#181818] text-white/85 border border-white/10 tabular-nums">
+                                {n.orderId}
+                              </span>
+                            )}
+                            {n.serviceLabel && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#181818] text-[#FF6B74] border border-[#E51E2B]/30">
+                                {n.serviceLabel}
+                              </span>
+                            )}
+                            {n.statusLabel && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#181818] text-white/75 border border-white/10">
+                                {n.statusLabel}
+                              </span>
+                            )}
+                            {n.isSample && (
+                              <span className="text-white/50 font-semibold">Simulasi</span>
+                            )}
+                          </div>
+                        )}
+                        <p className="text-xs text-white/70 mt-1.5 leading-relaxed">{n.body}</p>
+                        {n.orderType && (
+                          <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6B74] mt-2">
+                            <span>Buka pesanan</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                      </div>
+                    </button>
+
+                    <div className="flex items-center justify-end gap-1.5 px-3 py-2 border-t border-white/[0.06] bg-black/15">
+                      {!n.read && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkSingleNotificationRead(n.id)}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-[#2C2C2C] hover:bg-[#383838] text-[11px] font-semibold text-white/85 flex items-center gap-1 transition-colors"
+                        >
+                          <Check className="w-3 h-3 text-[#22C55E]" />
+                          <span>Tandai dibaca</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDeleteNotification(n.id)}
+                        aria-label="Hapus notifikasi"
+                        className="min-h-[30px] px-2.5 rounded-lg bg-[#2C2C2C] hover:bg-red-500/20 text-[11px] font-semibold text-white/70 hover:text-red-400 flex items-center gap-1 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
                     </div>
-                  </div>
+                  </article>
                 ))
               )}
             </div>
@@ -649,6 +847,88 @@ export function SecondaryViews({
                 Simpan perubahan
               </button>
 
+              {/* Notifikasi Order settings & test button */}
+              <div className="p-4 rounded-2xl bg-[#242424] border border-white/[0.08] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-white">
+                    <BellRing className="w-4 h-4 text-[#E51E2B]" />
+                    <span>Notifikasi Order</span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-bold ${
+                      notificationPermission === 'granted'
+                        ? 'text-[#22C55E]'
+                        : notificationPermission === 'denied'
+                          ? 'text-red-400'
+                          : 'text-amber-300'
+                    }`}
+                  >
+                    {notificationPermission === 'granted'
+                      ? 'Aktif'
+                      : notificationPermission === 'denied'
+                        ? 'Ditolak'
+                        : 'In-app'}
+                  </span>
+                </div>
+                <p className="text-xs text-white/60 leading-relaxed">
+                  Tampilkan pemberitahuan order baru &amp; perubahan status untuk semua layanan (Motor, Mobil, Kurir, Food, Desain, Ebook, Video). Simulasi lokal.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationSound}
+                    aria-pressed={notificationSoundEnabled}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationSoundEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1D1D1D] border-white/10 text-white/60'
+                    }`}
+                  >
+                    {notificationSoundEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    )}
+                    <span>Bunyi: {notificationSoundEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleNotificationVibrate}
+                    aria-pressed={notificationVibrateEnabled}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+                      notificationVibrateEnabled
+                        ? 'bg-[#2E1417] border-[#E51E2B]/50 text-white'
+                        : 'bg-[#1D1D1D] border-white/10 text-white/60'
+                    }`}
+                  >
+                    <Vibrate
+                      className={`w-3.5 h-3.5 ${notificationVibrateEnabled ? 'text-[#E51E2B]' : ''}`}
+                    />
+                    <span>Getar: {notificationVibrateEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {notificationPermission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={onRequestNotificationPermission}
+                      className="flex-1 min-w-[140px] min-h-[44px] px-3 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Aktifkan notifikasi</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onTestNotification}
+                    className="flex-1 min-w-[140px] min-h-[44px] px-3 rounded-xl bg-[#2F2F2F] hover:bg-[#3A3A3A] text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-white/10 transition-colors"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    <span>Test notifikasi</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="pt-4 border-t border-white/[0.06] space-y-2.5">
                 <button
                   type="button"
@@ -700,6 +980,43 @@ export function SecondaryViews({
                 <WhatsAppBrandIcon size={22} />
                 <span>Hubungi via WhatsApp</span>
               </a>
+
+              {/* Uji Notifikasi Order shortcut inside Dukungan */}
+              <div className="p-4 rounded-2xl bg-[#242424] border border-white/[0.08] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                    <BellRing className="w-4 h-4 text-[#E51E2B]" />
+                    <span>Uji Notifikasi Order (Simulasi)</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-white/55">
+                    {notificationPermission === 'granted' ? 'Sistem aktif' : 'In-app'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/60 leading-relaxed">
+                  Pastikan banner KamOj, bunyi/getar, dan notifikasi perangkat berfungsi baik.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {notificationPermission !== 'granted' && (
+                    <button
+                      type="button"
+                      onClick={onRequestNotificationPermission}
+                      className="flex-1 min-w-[130px] min-h-[40px] px-3 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Aktifkan notifikasi</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onTestNotification}
+                    className="flex-1 min-w-[130px] min-h-[40px] px-3 rounded-xl bg-[#2E2E2E] hover:bg-[#3A3A3A] text-white font-bold text-xs flex items-center justify-center gap-1.5 border border-white/10 transition-colors"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#E51E2B]" />
+                    <span>Test notifikasi</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="pt-3 border-t border-white/[0.08] space-y-1.5 text-center">
                 <p className="text-xs font-semibold text-white/55">Sosial media resmi KamOjek</p>
                 <SocialLinksRow size={20} gapClass="gap-3" />
