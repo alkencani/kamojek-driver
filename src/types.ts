@@ -1,0 +1,243 @@
+export type VehicleId = 'motor' | 'mobil' | 'jok_luas' | 'enam_kursi' | 'kurir' | 'food';
+
+export type PaymentMethod = 'qris' | 'tunai';
+
+export type FoodPaymentMethod = 'tunai' | 'qris' | 'saldo';
+
+export type OrderStatus =
+  | 'mencari'
+  | 'menuju_jemput'
+  | 'dalam_perjalanan'
+  | 'selesai'
+  | 'dibatalkan';
+
+export type FoodOrderStatus =
+  | 'diterima'
+  | 'disiapkan'
+  | 'diambil'
+  | 'diantar'
+  | 'selesai'
+  | 'dibatalkan';
+
+export type FoodCategory =
+  | 'Semua'
+  | 'Nasi'
+  | 'Mie'
+  | 'Ayam'
+  | 'Seafood'
+  | 'Kopi & Minuman'
+  | 'Camilan'
+  | 'Sehat';
+
+export interface Coordinates {
+  lat: number;
+  lng: number;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  category?: string;
+}
+
+export interface VehicleTariff {
+  baseFare: number;
+  perKmRate: number;
+  minFare: number;
+}
+
+export type RegionTariffTable = Record<VehicleId, VehicleTariff>;
+
+export interface RegionCity {
+  id: string;
+  name: string;
+  province: string;
+  center: Coordinates;
+  platePrefix: string;
+  radiusKm: number;
+  suggestedPlaces: Place[];
+  intercityRoutes: { from: string; to: string; distanceKm: number; estPrice: number }[];
+  defaultTariffs?: Partial<RegionTariffTable>;
+}
+
+export interface VehicleOption {
+  id: VehicleId;
+  name: string;
+  shortName: string;
+  capacity: number;
+  etaBaseMin: number;
+  tagline: string;
+  baseFare: number;
+  perKmRate: number;
+  minFare: number;
+}
+
+export interface UserProfile {
+  name: string;
+  email: string;
+  phone: string;
+  rating: number;
+  tripCount: number;
+  hasPasskey: boolean;
+  locationEnabled: boolean;
+  onboardingDone: boolean;
+  loggedIn: boolean;
+}
+
+export interface DriverOffer {
+  id: string;
+  driverName: string;
+  rating: number;
+  trips: number;
+  vehicleModel: string;
+  plateNumber: string;
+  badge?: 'Tarif Anda' | 'Pengemudi Platinum';
+  price: number;
+  etaMin: number;
+  avatarInitials: string;
+  avatarColor: string;
+  expiresAt: number;
+  durationMs: number;
+  status: 'active' | 'declined' | 'accepted' | 'expired';
+}
+
+export type ParcelSize = 'S' | 'M' | 'L';
+
+export interface CourierDetails {
+  dropMode: 'bangunan' | 'pintu';
+  pickupPhotoNote: string;
+  senderPhone: string;
+  destPhotoNote: string;
+  receiverPhone: string;
+  extraStop: string;
+  parcelSize: ParcelSize;
+  tags: string[];
+  comment: string;
+}
+
+export interface MenuItemVariant {
+  label: string;
+  extraPrice: number;
+}
+
+export interface FoodMenuItem {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  category: Exclude<FoodCategory, 'Semua'>;
+  image: string;
+  popular?: boolean;
+  variants?: MenuItemVariant[];
+  spicyLevels?: string[];
+}
+
+export interface Restaurant {
+  id: string;
+  name: string;
+  tagline: string;
+  address: string;
+  rating: number;
+  reviews: number;
+  etaMin: number;
+  lat: number;
+  lng: number;
+  categories: Exclude<FoodCategory, 'Semua'>[];
+  promo?: string;
+  image: string;
+  isOpen: boolean;
+  menu: FoodMenuItem[];
+}
+
+export interface CartItem {
+  cartKey: string;
+  restaurantId: string;
+  restaurantName: string;
+  itemId: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  image: string;
+  variantLabel?: string;
+  spicyLevel?: string;
+  note?: string;
+}
+
+export interface FoodOrder {
+  id: string;
+  createdAt: string;
+  restaurantId: string;
+  restaurantName: string;
+  restaurantCoords: Coordinates;
+  deliveryAddress: Place;
+  items: CartItem[];
+  subtotal: number;
+  deliveryFee: number;
+  serviceFee: number;
+  total: number;
+  distanceKm: number;
+  etaMin: number;
+  paymentMethod: FoodPaymentMethod;
+  status: FoodOrderStatus;
+  regionName: string;
+  driverName: string;
+  driverVehicle: string;
+  driverPlate: string;
+  driverRating: number;
+  note?: string;
+}
+
+export interface RideOrder {
+  id: string;
+  createdAt: string;
+  vehicleId: VehicleId;
+  vehicleName: string;
+  pickup: Place;
+  destination: Place;
+  distanceKm: number;
+  durationMin: number;
+  fareOffered: number;
+  paymentMethod: PaymentMethod;
+  status: OrderStatus;
+  regionName?: string;
+  driverName?: string;
+  driverVehicle?: string;
+  driverPlate?: string;
+  driverRating?: number;
+  cancelReason?: string;
+  courier?: CourierDetails;
+  isIntercity?: boolean;
+}
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  read: boolean;
+}
+
+export type SidebarPage =
+  | 'riwayat'
+  | 'alamat'
+  | 'notifikasi'
+  | 'keselamatan'
+  | 'pengaturan'
+  | 'tarif'
+  | 'dukungan'
+  | 'antarkota'
+  | 'kargo'
+  | 'driver';
+
+export type BookingStage =
+  | 'home'
+  | 'route_search'
+  | 'fare_offer'
+  | 'courier_map'
+  | 'courier_details'
+  | 'driver_bids'
+  | 'active_trip'
+  | 'food';

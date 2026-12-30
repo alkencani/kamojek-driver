@@ -1,0 +1,6 @@
+{
+  "name": "KamOjek",
+  "description": "Aplikasi ojek, mobil, dan kurir untuk seluruh Indonesia dengan sistem tawar tarif langsung, peta GPS real-time, pencarian alamat nasional, dan pengaturan tarif per wilayah.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
