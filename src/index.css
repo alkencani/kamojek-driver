@@ -334,7 +334,7 @@ html[data-theme="light"] .bg-\[\#E51E2B\] .border-white\/40 {
   border-color: rgba(255, 255, 255, 0.45) !important;
 }
 
-/* Leaflet OpenStreetMap Bright Theme (ALWAYS bright & readable in both themes!) */
+/* Leaflet CARTO Light Theme (ALWAYS bright & readable in both themes!) */
 .leaflet-container {
   background: #e9edf0;
   font-family: var(--font-sans);

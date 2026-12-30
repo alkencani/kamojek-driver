@@ -549,10 +549,7 @@ function createApp({
             "'self'",
             "https://nominatim.openstreetmap.org",
             "https://router.project-osrm.org",
-            "https://tile.openstreetmap.org",
-            "https://*.tile.openstreetmap.org",
-            "https://tile.openstreetmap.de",
-            "https://*.tile.openstreetmap.fr",
+            "https://*.basemaps.cartocdn.com",
             ...config.corsOrigins
           ],
           frameAncestors: ["'self'"]

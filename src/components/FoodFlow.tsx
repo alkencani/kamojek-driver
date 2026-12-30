@@ -96,7 +96,7 @@ function FoodRouteMiniMap({
       doubleClickZoom: false,
     });
     map.attributionControl.setPrefix(false);
-    const cleanupTiles = attachOsmTileLayer(map, 18);
+    const cleanupTiles = attachOsmTileLayer(map, 20);
 
     const restoIcon = L.divIcon({
       className: 'kamoj-food-pin',

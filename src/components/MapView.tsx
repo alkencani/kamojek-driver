@@ -7,10 +7,15 @@ import {
   Plus,
   Minus,
   Move,
+  RefreshCw,
 } from 'lucide-react';
 import { AMBIENT_DRIVERS } from '../data/indonesia';
 import { BookingStage, Place, RideOrder, VehicleId } from '../types';
-import { attachOsmTileLayer } from '../utils/osmTiles';
+import {
+  attachMapTileController,
+  MapTileController,
+  MapTileStatus,
+} from '../utils/osmTiles';
 
 interface MapViewProps {
   pickup: Place;
@@ -70,7 +75,7 @@ export function MapView({
   const routeCasingRef = useRef<L.Polyline | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
   const driverMarkersRef = useRef<L.Marker[]>([]);
-  const cleanupTilesRef = useRef<(() => void) | null>(null);
+  const tileControllerRef = useRef<MapTileController | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
   const dragGeocodeTimerRef = useRef<number | null>(null);
   const dragReverseAbortRef = useRef<AbortController | null>(null);
@@ -101,6 +106,7 @@ export function MapView({
   const [dragStreetLabel, setDragStreetLabel] = useState<string>('');
   const [dragCoordsLabel, setDragCoordsLabel] = useState<string>('');
   const [dragLookupBusy, setDragLookupBusy] = useState(false);
+  const [tileStatus, setTileStatus] = useState<MapTileStatus>('loading');
 
   // Live debounced street lookup while dragging the pickup pin (Nominatim, Indonesia)
   const scheduleDragLookup = (lat: number, lng: number) => {
@@ -233,7 +239,7 @@ export function MapView({
     }
   };
 
-  // Initialize Leaflet map once with bright OpenStreetMap tiles (zero API key)
+  // Initialize Leaflet map once with bright CARTO basemap tiles (zero API key)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -246,7 +252,7 @@ export function MapView({
     });
 
     map.attributionControl.setPrefix(false);
-    cleanupTilesRef.current = attachOsmTileLayer(map, 19);
+    tileControllerRef.current = attachMapTileController(map, 20, setTileStatus);
 
     mapRef.current = map;
 
@@ -305,8 +311,8 @@ export function MapView({
       }
       dragReverseAbortRef.current?.abort();
       reverseAbortRef.current?.abort();
-      cleanupTilesRef.current?.();
-      cleanupTilesRef.current = null;
+      tileControllerRef.current?.cleanup();
+      tileControllerRef.current = null;
       map.remove();
       mapRef.current = null;
       pickupMarkerRef.current = null;
@@ -689,8 +695,23 @@ export function MapView({
       <div
         ref={containerRef}
         className="w-full h-full z-0"
-        aria-label="Peta interaktif OpenStreetMap KamOjek Indonesia"
+        aria-label="Peta interaktif KamOjek Indonesia"
       />
+
+      {/* Non-intrusive fallback notice only if map tiles fail across all CARTO providers */}
+      {tileStatus === 'error' && !isDraggingPin && (
+        <div className="pointer-events-auto absolute bottom-20 left-3.5 lg:left-[420px] z-[460] flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 text-[#111111] border border-black/10 shadow-md text-[11px] font-semibold">
+          <span>Peta latar gagal dimuat</span>
+          <button
+            type="button"
+            onClick={() => tileControllerRef.current?.retry()}
+            className="inline-flex items-center gap-1 text-[#E51E2B] font-bold hover:underline"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Muat ulang</span>
+          </button>
+        </div>
+      )}
 
       {/* Very light top veil so floating pills stay crisp without darkening the map */}
       <div
