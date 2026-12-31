@@ -32,7 +32,9 @@ Isi variabel berikut:
 - `PORT` — Default `4000`.
 - `CORS_ORIGIN` — Daftar origin frontend yang diizinkan (pisahkan koma, mis. `http://localhost:3000,https://domain-anda.com`).
 - `VITE_API_URL` — Kosongkan untuk mode simulasi preview; isi (mis. `http://localhost:4000`) saat frontend dihubungkan ke API nyata.
-- `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` — Hanya dipakai saat menjalankan script pembuatan admin pertama (`ADMIN_PASSWORD` minimal 10 karakter, tidak ada password default).
+- `ADMIN1_EMAIL`, `ADMIN1_NAME`, `ADMIN1_PASSWORD` — Akun Super Admin utama yang otomatis di-upsert & diperbarui hash sandinya saat server start.
+- `ADMIN2_EMAIL`, `ADMIN2_NAME`, `ADMIN2_PASSWORD` — Akun Admin kedua yang otomatis di-upsert & diperbarui hash sandinya saat server start.
+- `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` — Fallback bila `ADMIN1_*` belum diatur, dan juga dipakai oleh `npm run admin:create`.
 
 ---
 
@@ -136,8 +138,8 @@ Panel Admin **disembunyikan sepenuhnya dari UI customer** — tidak ada tombol, 
 
 - **Alamat akses admin:** buka URL aplikasi dengan hash route `#/admin` (contoh: `https://domain-anda.com/#/admin` atau `http://localhost:3000/#/admin`). Path `/admin` juga didukung karena server mengarahkan route non-API ke `dist/index.html`.
 - **Mode Simulasi (saat `VITE_API_URL` kosong):** layar `#/admin` menampilkan login simulasi berlabel jelas *"Simulasi / Contoh — belum terhubung backend/auth nyata"* tanpa password/PIN hardcoded.
-- **Mode Backend Nyata (saat `VITE_API_URL` diisi):** layar `#/admin` menampilkan form Email + Password yang memanggil `POST /api/auth/login` dan **hanya mengizinkan akun dengan `role = 'admin'`**. Token JWT disimpan strictly di memori JS (tidak di `localStorage`).
-- **Keluar:** menekan tombol **Keluar** di dashboard akan menghapus sesi admin, membersihkan route `#/admin`, dan mengembalikan tampilan ke beranda customer yang bersih tanpa tombol Admin.
+- **Mode Backend Nyata:** layar `#/admin` menampilkan form Email + Kata sandi yang memanggil `POST /api/admin/login` dan **hanya mengizinkan akun dengan `role = 'admin'`**. Token JWT disimpan strictly di memori JS (tidak di `localStorage`).
+- **Keluar:** menekan tombol **Keluar** / **Keluar Admin** akan menghapus token dari memori & penyimpanan browser, lalu mengembalikan tampilan ke halaman **Login Admin** (`#/admin`) dan membutuhkan login ulang untuk masuk lagi.
 
 ---
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sanitizePlainText } from './domain.ts';
+import { AllowedImageMime, DriverDocType } from './types.ts';
 
 // Indonesia geographic bounding box
 export const latSchema = z
@@ -41,7 +42,7 @@ export const registerSchema = z
     phone: optionalSafeString(24),
     role: z.enum(['customer', 'driver']).default('customer'),
     // Required when role === 'driver'
-    vehicleType: z.enum(['motor', 'mobil']).optional(),
+    vehicleType: z.enum(['motor', 'mobil', 'kurir']).optional(),
     vehicleModel: optionalSafeString(60),
     plateNumber: optionalSafeString(20),
     city: optionalSafeString(60),
@@ -52,7 +53,7 @@ export const registerSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['vehicleType'],
-          message: 'Jenis kendaraan (motor atau mobil) wajib diisi untuk driver.',
+          message: 'Jenis kendaraan (motor, mobil, atau kurir) wajib diisi untuk driver.',
         });
       }
       if (!data.vehicleModel) {
@@ -71,6 +72,118 @@ export const registerSchema = z
       }
     }
   });
+
+export const DRIVER_DOC_TYPES: readonly DriverDocType[] = [
+  'ktp',
+  'sim',
+  'stnk',
+  'skck',
+  'profil',
+] as const;
+
+export const DRIVER_DOC_LABELS: Record<DriverDocType, string> = {
+  ktp: 'Foto KTP',
+  sim: 'Foto SIM',
+  stnk: 'Foto STNK',
+  skck: 'Foto SKCK',
+  profil: 'Foto Profil',
+};
+
+export const driverDocTypeSchema = z.enum(['ktp', 'sim', 'stnk', 'skck', 'profil']);
+
+const documentInputItemSchema = z.object({
+  dataUrl: z.string().min(32, 'File foto dokumen wajib diupload.').max(3_200_000, 'Ukuran foto terlalu besar (maksimal 2 MB).'),
+  fileName: optionalSafeString(120),
+});
+
+export const driverRegisterSchema = z.object({
+  fullName: safeString(2, 80, 'Nama lengkap'),
+  email: z.string().trim().toLowerCase().email('Format email tidak valid.').max(120),
+  phone: safeString(8, 24, 'Nomor HP'),
+  password: z
+    .string({ message: 'Kata sandi wajib diisi.' })
+    .min(8, 'Kata sandi minimal 8 karakter.')
+    .max(100, 'Kata sandi maksimal 100 karakter.'),
+  vehicleType: z.enum(['motor', 'mobil', 'kurir'], {
+    message: 'Pilih layanan Motor, Mobil, atau Kurir.',
+  }),
+  vehicleModel: safeString(2, 60, 'Model kendaraan'),
+  plateNumber: safeString(3, 20, 'Nomor plat'),
+  city: safeString(2, 60, 'Kota operasi'),
+  documents: z.object({
+    ktp: documentInputItemSchema,
+    sim: documentInputItemSchema,
+    stnk: documentInputItemSchema,
+    skck: documentInputItemSchema,
+    profil: documentInputItemSchema,
+  }),
+});
+
+export const MAX_DRIVER_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB per photo
+
+/**
+ * Validate and decode a base64 image Data URL strictly by MIME prefix AND binary magic bytes.
+ * Never trusts image/svg+xml or arbitrary non-image payloads.
+ */
+export function parseValidatedDriverImage(
+  rawDataUrl: string,
+  docLabel: string
+): { mimeType: AllowedImageMime; buffer: Buffer } | { error: string } {
+  const trimmed = rawDataUrl.trim();
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (!match) {
+    return {
+      error: `${docLabel}: format foto wajib JPG/JPEG, PNG, atau WebP yang valid.`,
+    };
+  }
+
+  const declaredMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : (match[1].toLowerCase() as AllowedImageMime);
+  const base64Clean = match[2].replace(/\s+/g, '');
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(base64Clean, 'base64');
+  } catch {
+    return { error: `${docLabel}: data gambar tidak valid.` };
+  }
+
+  if (buffer.length < 64) {
+    return { error: `${docLabel}: ukuran foto terlalu kecil atau rusak.` };
+  }
+  if (buffer.length > MAX_DRIVER_IMAGE_BYTES) {
+    return { error: `${docLabel}: ukuran foto maksimal 2 MB.` };
+  }
+
+  // Verify actual binary magic bytes (prevent spoofed MIME headers / XSS files)
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a;
+  const isWebp =
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+  if (isJpeg) return { mimeType: 'image/jpeg', buffer };
+  if (isPng) return { mimeType: 'image/png', buffer };
+  if (isWebp) return { mimeType: 'image/webp', buffer };
+
+  void declaredMime;
+  return {
+    error: `${docLabel}: isi file bukan gambar JPEG, PNG, atau WebP asli.`,
+  };
+}
+
+export const verifyDriverSchema = z.object({
+  decision: z.enum(['approved', 'rejected'], {
+    message: 'Keputusan verifikasi harus approved atau rejected.',
+  }),
+  reason: optionalSafeString(240),
+});
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Format email tidak valid.').max(120),
@@ -256,4 +369,38 @@ export const adminDriverUpdateSchema = z.object({
   verifiedByAdmin: z.boolean().optional(),
   city: optionalSafeString(60),
   vehicleModel: optionalSafeString(60),
+  ratingOverride: z.number().finite().min(1).max(5).nullable().optional(),
 });
+
+export const ADMIN_ROLE_OPTIONS = [
+  'Super Admin',
+  'Admin Operasional',
+  'Admin Keuangan',
+  'Admin Support',
+] as const;
+
+export const createAdminSchema = z.object({
+  fullName: safeString(2, 80, 'Nama admin'),
+  email: z.string().trim().toLowerCase().email('Format email admin tidak valid.').max(120),
+  password: z
+    .string({ message: 'Kata sandi wajib diisi.' })
+    .min(8, 'Kata sandi minimal 8 karakter.')
+    .max(100, 'Kata sandi maksimal 100 karakter.'),
+  adminRole: z.enum(ADMIN_ROLE_OPTIONS, {
+    message: 'Peran admin tidak valid.',
+  }),
+});
+
+export const updateAdminSchema = z
+  .object({
+    adminRole: z
+      .enum(ADMIN_ROLE_OPTIONS, {
+        message: 'Peran admin tidak valid.',
+      })
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => v.adminRole !== undefined || v.isActive !== undefined, {
+    message: 'Minimal satu perubahan (peran atau status aktif) harus dikirim.',
+  });
+

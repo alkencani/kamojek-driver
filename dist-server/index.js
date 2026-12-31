@@ -318,6 +318,7 @@ data: ${JSON.stringify(data)}
 };
 
 // server/types.ts
+var PRIMARY_SUPER_ADMIN_EMAIL = "alkencanistore@gmail.com";
 function toPublicUser(u) {
   return {
     id: u.id,
@@ -325,7 +326,21 @@ function toPublicUser(u) {
     phone: u.phone,
     full_name: u.full_name,
     role: u.role,
+    admin_role: u.role === "admin" ? u.admin_role || "Super Admin" : u.admin_role ?? null,
     is_active: u.is_active,
+    created_at: u.created_at
+  };
+}
+function toPublicAdminUser(u) {
+  const isPrimary = u.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
+  return {
+    id: u.id,
+    email: u.email,
+    full_name: u.full_name,
+    role: "admin",
+    admin_role: isPrimary ? "Super Admin" : u.admin_role || "Admin Operasional",
+    is_active: u.is_active,
+    is_primary_super_admin: isPrimary,
     created_at: u.created_at
   };
 }
@@ -344,7 +359,7 @@ var registerSchema = z.object({
   phone: optionalSafeString(24),
   role: z.enum(["customer", "driver"]).default("customer"),
   // Required when role === 'driver'
-  vehicleType: z.enum(["motor", "mobil"]).optional(),
+  vehicleType: z.enum(["motor", "mobil", "kurir"]).optional(),
   vehicleModel: optionalSafeString(60),
   plateNumber: optionalSafeString(20),
   city: optionalSafeString(60)
@@ -354,7 +369,7 @@ var registerSchema = z.object({
       ctx.addIssue({
         code: "custom",
         path: ["vehicleType"],
-        message: "Jenis kendaraan (motor atau mobil) wajib diisi untuk driver."
+        message: "Jenis kendaraan (motor, mobil, atau kurir) wajib diisi untuk driver."
       });
     }
     if (!data.vehicleModel) {
@@ -372,6 +387,84 @@ var registerSchema = z.object({
       });
     }
   }
+});
+var DRIVER_DOC_TYPES = [
+  "ktp",
+  "sim",
+  "stnk",
+  "skck",
+  "profil"
+];
+var DRIVER_DOC_LABELS = {
+  ktp: "Foto KTP",
+  sim: "Foto SIM",
+  stnk: "Foto STNK",
+  skck: "Foto SKCK",
+  profil: "Foto Profil"
+};
+var driverDocTypeSchema = z.enum(["ktp", "sim", "stnk", "skck", "profil"]);
+var documentInputItemSchema = z.object({
+  dataUrl: z.string().min(32, "File foto dokumen wajib diupload.").max(32e5, "Ukuran foto terlalu besar (maksimal 2 MB)."),
+  fileName: optionalSafeString(120)
+});
+var driverRegisterSchema = z.object({
+  fullName: safeString(2, 80, "Nama lengkap"),
+  email: z.string().trim().toLowerCase().email("Format email tidak valid.").max(120),
+  phone: safeString(8, 24, "Nomor HP"),
+  password: z.string({ message: "Kata sandi wajib diisi." }).min(8, "Kata sandi minimal 8 karakter.").max(100, "Kata sandi maksimal 100 karakter."),
+  vehicleType: z.enum(["motor", "mobil", "kurir"], {
+    message: "Pilih layanan Motor, Mobil, atau Kurir."
+  }),
+  vehicleModel: safeString(2, 60, "Model kendaraan"),
+  plateNumber: safeString(3, 20, "Nomor plat"),
+  city: safeString(2, 60, "Kota operasi"),
+  documents: z.object({
+    ktp: documentInputItemSchema,
+    sim: documentInputItemSchema,
+    stnk: documentInputItemSchema,
+    skck: documentInputItemSchema,
+    profil: documentInputItemSchema
+  })
+});
+var MAX_DRIVER_IMAGE_BYTES = 2 * 1024 * 1024;
+function parseValidatedDriverImage(rawDataUrl, docLabel) {
+  const trimmed = rawDataUrl.trim();
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (!match) {
+    return {
+      error: `${docLabel}: format foto wajib JPG/JPEG, PNG, atau WebP yang valid.`
+    };
+  }
+  const declaredMime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const base64Clean = match[2].replace(/\s+/g, "");
+  let buffer;
+  try {
+    buffer = Buffer.from(base64Clean, "base64");
+  } catch {
+    return { error: `${docLabel}: data gambar tidak valid.` };
+  }
+  if (buffer.length < 64) {
+    return { error: `${docLabel}: ukuran foto terlalu kecil atau rusak.` };
+  }
+  if (buffer.length > MAX_DRIVER_IMAGE_BYTES) {
+    return { error: `${docLabel}: ukuran foto maksimal 2 MB.` };
+  }
+  const isJpeg = buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+  const isPng = buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10;
+  const isWebp = buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP";
+  if (isJpeg) return { mimeType: "image/jpeg", buffer };
+  if (isPng) return { mimeType: "image/png", buffer };
+  if (isWebp) return { mimeType: "image/webp", buffer };
+  void declaredMime;
+  return {
+    error: `${docLabel}: isi file bukan gambar JPEG, PNG, atau WebP asli.`
+  };
+}
+var verifyDriverSchema = z.object({
+  decision: z.enum(["approved", "rejected"], {
+    message: "Keputusan verifikasi harus approved atau rejected."
+  }),
+  reason: optionalSafeString(240)
 });
 var loginSchema = z.object({
   email: z.string().trim().toLowerCase().email("Format email tidak valid.").max(120),
@@ -501,7 +594,30 @@ var adminDriverUpdateSchema = z.object({
   status: z.enum(["online", "offline", "sibuk"]).optional(),
   verifiedByAdmin: z.boolean().optional(),
   city: optionalSafeString(60),
-  vehicleModel: optionalSafeString(60)
+  vehicleModel: optionalSafeString(60),
+  ratingOverride: z.number().finite().min(1).max(5).nullable().optional()
+});
+var ADMIN_ROLE_OPTIONS = [
+  "Super Admin",
+  "Admin Operasional",
+  "Admin Keuangan",
+  "Admin Support"
+];
+var createAdminSchema = z.object({
+  fullName: safeString(2, 80, "Nama admin"),
+  email: z.string().trim().toLowerCase().email("Format email admin tidak valid.").max(120),
+  password: z.string({ message: "Kata sandi wajib diisi." }).min(8, "Kata sandi minimal 8 karakter.").max(100, "Kata sandi maksimal 100 karakter."),
+  adminRole: z.enum(ADMIN_ROLE_OPTIONS, {
+    message: "Peran admin tidak valid."
+  })
+});
+var updateAdminSchema = z.object({
+  adminRole: z.enum(ADMIN_ROLE_OPTIONS, {
+    message: "Peran admin tidak valid."
+  }).optional(),
+  isActive: z.boolean().optional()
+}).refine((v) => v.adminRole !== void 0 || v.isActive !== void 0, {
+  message: "Minimal satu perubahan (peran atau status aktif) harus dikirim."
 });
 
 // server/app.ts
@@ -579,7 +695,15 @@ function createApp({
       });
     })
   );
-  app.use(express.json({ limit: "256kb" }));
+  const defaultJsonParser = express.json({ limit: "256kb" });
+  const driverRegisterJsonParser = express.json({ limit: "14mb" });
+  app.use((req, res, next) => {
+    if (req.path === "/api/driver/register") {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   const authRateLimit = createRateLimiter({
     windowMs: 15 * 60 * 1e3,
     maxRequests: 30,
@@ -595,6 +719,40 @@ function createApp({
     if (auth.role === "customer" && order.customer_id === auth.sub) return true;
     if (auth.role === "driver" && order.driver_id === auth.sub) return true;
     return false;
+  };
+  const ensureActiveAdmin = async (req, res) => {
+    const actor = await repo.findUserById(req.auth.sub);
+    if (!actor || actor.role !== "admin" || !actor.is_active) {
+      res.status(403).json({ error: "Akses admin tidak aktif." });
+      return null;
+    }
+    return actor;
+  };
+  const checkApprovedDriver = async (userId) => {
+    const profile = await repo.getDriverProfile(userId);
+    if (!profile) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Profil driver tidak ditemukan."
+      };
+    }
+    if (profile.verification_status === "pending") {
+      return {
+        ok: false,
+        status: 403,
+        error: "Pendaftaran driver Anda masih menunggu verifikasi Admin. Anda baru dapat masuk setelah disetujui."
+      };
+    }
+    if (profile.verification_status === "rejected") {
+      const reasonSuffix = profile.rejection_reason ? ` Alasan: ${profile.rejection_reason}` : "";
+      return {
+        ok: false,
+        status: 403,
+        error: `Pendaftaran driver Anda ditolak oleh Admin.${reasonSuffix}`
+      };
+    }
+    return { ok: true, profile };
   };
   const buildHealthHandler = (strictDbStatus) => asyncHandler(async (_req, res) => {
     const dbNotConfigured = databaseConfigured === false;
@@ -658,6 +816,130 @@ function createApp({
     })
   );
   app.post(
+    "/api/driver/register",
+    driverRegisterJsonParser,
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = driverRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const data = parsed.data;
+      const existing = await repo.findUserByEmail(data.email);
+      if (existing) {
+        res.status(409).json({
+          error: "Email sudah terdaftar. Gunakan email lain atau tunggu verifikasi Admin."
+        });
+        return;
+      }
+      const parsedDocs = [];
+      for (const docType of DRIVER_DOC_TYPES) {
+        const rawDoc = data.documents[docType];
+        const label = DRIVER_DOC_LABELS[docType];
+        const check = parseValidatedDriverImage(rawDoc.dataUrl, label);
+        if ("error" in check) {
+          res.status(400).json({ error: check.error });
+          return;
+        }
+        parsedDocs.push({
+          docType,
+          mimeType: check.mimeType,
+          fileName: rawDoc.fileName || `${docType}.${check.mimeType === "image/png" ? "png" : check.mimeType === "image/webp" ? "webp" : "jpg"}`,
+          imageData: check.buffer
+        });
+      }
+      const passwordHash = await hashPassword(data.password);
+      try {
+        const { user, driverProfile } = await repo.createUser({
+          email: data.email,
+          phone: data.phone,
+          fullName: data.fullName,
+          passwordHash,
+          role: "driver",
+          driverProfile: {
+            vehicleType: data.vehicleType,
+            vehicleModel: data.vehicleModel,
+            plateNumber: data.plateNumber,
+            city: data.city,
+            verificationStatus: "pending"
+          },
+          driverDocuments: parsedDocs
+        });
+        logInfo("Driver applicant registered (pending admin verification)", {
+          userId: user.id,
+          vehicleType: data.vehicleType,
+          city: data.city
+        });
+        res.status(201).json({
+          pendingVerification: true,
+          message: "Pendaftaran berhasil dikirim dan menunggu persetujuan Admin. Anda dapat login ke Mode Driver/Kurir setelah akun disetujui.",
+          applicant: {
+            user_id: user.id,
+            full_name: user.full_name,
+            email: user.email,
+            phone: user.phone,
+            vehicle_type: driverProfile?.vehicle_type || data.vehicleType,
+            vehicle_model: driverProfile?.vehicle_model || data.vehicleModel,
+            plate_number: driverProfile?.plate_number || data.plateNumber.toUpperCase(),
+            city: driverProfile?.city || data.city,
+            verification_status: "pending",
+            documents: DRIVER_DOC_TYPES,
+            created_at: user.created_at
+          }
+        });
+      } catch (err) {
+        const pgErr = err;
+        if (pgErr?.code === "23505") {
+          res.status(409).json({
+            error: "Email atau nomor plat kendaraan sudah terdaftar di sistem."
+          });
+          return;
+        }
+        throw err;
+      }
+    })
+  );
+  app.post(
+    "/api/driver/login",
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const user = await repo.findUserByEmail(parsed.data.email);
+      if (!user || user.role !== "driver") {
+        res.status(401).json({ error: "Email atau kata sandi driver salah." });
+        return;
+      }
+      if (!user.is_active) {
+        res.status(403).json({ error: "Akun driver ini sedang dinonaktifkan oleh Admin." });
+        return;
+      }
+      const valid = await verifyPassword(parsed.data.password, user.password_hash);
+      if (!valid) {
+        res.status(401).json({ error: "Email atau kata sandi driver salah." });
+        return;
+      }
+      const gate = await checkApprovedDriver(user.id);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
+      const token = signAuthToken(
+        { sub: user.id, role: "driver", email: user.email },
+        config
+      );
+      res.json({
+        token,
+        user: toPublicUser(user),
+        driverProfile: gate.profile
+      });
+    })
+  );
+  app.post(
     "/api/auth/register",
     authRateLimit,
     asyncHandler(async (req, res) => {
@@ -683,9 +965,21 @@ function createApp({
           vehicleType: data.vehicleType,
           vehicleModel: data.vehicleModel,
           plateNumber: data.plateNumber,
-          city: data.city || "Jakarta"
+          city: data.city || "Jakarta",
+          verificationStatus: "pending"
         } : void 0
       });
+      if (user.role === "driver") {
+        logInfo("Driver registered pending approval", { userId: user.id });
+        res.status(201).json({
+          pendingVerification: true,
+          token: null,
+          user: toPublicUser(user),
+          driverProfile: driverProfile || null,
+          message: "Pendaftaran driver menunggu persetujuan Admin sebelum dapat login."
+        });
+        return;
+      }
       const token = signAuthToken(
         { sub: user.id, role: user.role, email: user.email },
         config
@@ -694,7 +988,7 @@ function createApp({
       res.status(201).json({
         token,
         user: toPublicUser(user),
-        driverProfile: driverProfile || null
+        driverProfile: null
       });
     })
   );
@@ -717,15 +1011,56 @@ function createApp({
         res.status(401).json({ error: "Email atau password salah." });
         return;
       }
+      let driverProfile = null;
+      if (user.role === "driver") {
+        const gate = await checkApprovedDriver(user.id);
+        if (!gate.ok) {
+          res.status(gate.status).json({ error: gate.error });
+          return;
+        }
+        driverProfile = gate.profile;
+      }
       const token = signAuthToken(
         { sub: user.id, role: user.role, email: user.email },
         config
       );
-      const driverProfile = user.role === "driver" ? await repo.getDriverProfile(user.id) : null;
       res.json({
         token,
         user: toPublicUser(user),
         driverProfile
+      });
+    })
+  );
+  app.post(
+    "/api/admin/login",
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const user = await repo.findUserByEmail(parsed.data.email);
+      if (!user || user.role !== "admin") {
+        res.status(401).json({ error: "Email atau kata sandi admin salah." });
+        return;
+      }
+      if (!user.is_active) {
+        res.status(403).json({ error: "Akun admin ini sedang dinonaktifkan." });
+        return;
+      }
+      const valid = await verifyPassword(parsed.data.password, user.password_hash);
+      if (!valid) {
+        res.status(401).json({ error: "Email atau kata sandi admin salah." });
+        return;
+      }
+      const token = signAuthToken(
+        { sub: user.id, role: "admin", email: user.email },
+        config
+      );
+      res.json({
+        token,
+        user: toPublicAdminUser(user)
       });
     })
   );
@@ -739,7 +1074,10 @@ function createApp({
         return;
       }
       const driverProfile = user.role === "driver" ? await repo.getDriverProfile(user.id) : null;
-      res.json({ user: toPublicUser(user), driverProfile });
+      res.json({
+        user: user.role === "admin" ? toPublicAdminUser(user) : toPublicUser(user),
+        driverProfile
+      });
     })
   );
   app.post(
@@ -1084,12 +1422,12 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("driver"),
     asyncHandler(async (req, res) => {
-      const profile = await repo.getDriverProfile(req.auth.sub);
-      if (!profile) {
-        res.status(404).json({ error: "Profil driver tidak ditemukan." });
+      const gate = await checkApprovedDriver(req.auth.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
         return;
       }
-      res.json({ driverProfile: profile });
+      res.json({ driverProfile: gate.profile });
     })
   );
   app.patch(
@@ -1097,6 +1435,11 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("driver"),
     asyncHandler(async (req, res) => {
+      const gate = await checkApprovedDriver(req.auth.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
       const parsed = driverStatusSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: formatZodError(parsed.error) });
@@ -1115,11 +1458,12 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("driver"),
     asyncHandler(async (req, res) => {
-      const profile = await repo.getDriverProfile(req.auth.sub);
-      if (!profile) {
-        res.status(404).json({ error: "Profil driver tidak ditemukan." });
+      const gate = await checkApprovedDriver(req.auth.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
         return;
       }
+      const profile = gate.profile;
       if (profile.status !== "online") {
         res.json({
           orders: [],
@@ -1136,6 +1480,11 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("driver"),
     asyncHandler(async (req, res) => {
+      const gate = await checkApprovedDriver(req.auth.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
       const idCheck = uuidSchema.safeParse(req.params.id);
       if (!idCheck.success) {
         res.status(400).json({ error: "ID order tidak valid." });
@@ -1196,10 +1545,93 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("admin"),
     asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
       const city = typeof req.query.city === "string" ? req.query.city : void 0;
       const status = req.query.status === "online" || req.query.status === "offline" || req.query.status === "sibuk" ? req.query.status : void 0;
-      const drivers = await repo.listDrivers({ city, status });
+      const drivers = await repo.listDrivers({
+        city,
+        status,
+        verificationStatus: "approved"
+      });
       res.json({ drivers });
+    })
+  );
+  app.get(
+    "/api/admin/driver-applicants",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const rawStatus = req.query.status === "pending" || req.query.status === "rejected" ? req.query.status : "all";
+      const applicants = await repo.listDriverApplicants(rawStatus);
+      res.json({ applicants });
+    })
+  );
+  app.get(
+    "/api/admin/drivers/:userId/documents/:docType",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: "ID pendaftar tidak valid." });
+        return;
+      }
+      const docCheck = driverDocTypeSchema.safeParse(req.params.docType);
+      if (!docCheck.success) {
+        res.status(400).json({ error: "Jenis dokumen tidak valid." });
+        return;
+      }
+      const doc = await repo.getDriverDocument(idCheck.data, docCheck.data);
+      if (!doc) {
+        res.status(404).json({ error: "Dokumen foto tidak ditemukan." });
+        return;
+      }
+      const ext = doc.mime_type === "image/png" ? "png" : doc.mime_type === "image/webp" ? "webp" : "jpg";
+      res.setHeader("Content-Type", doc.mime_type);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `inline; filename="${doc.doc_type}.${ext}"`);
+      res.send(doc.image_data);
+    })
+  );
+  app.patch(
+    "/api/admin/drivers/:userId/verify",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: "ID pendaftar tidak valid." });
+        return;
+      }
+      const parsed = verifyDriverSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const driver = await repo.verifyDriver(
+        idCheck.data,
+        parsed.data.decision,
+        actor.id,
+        parsed.data.reason
+      );
+      if (!driver) {
+        res.status(404).json({ error: "Pendaftar driver tidak ditemukan." });
+        return;
+      }
+      logInfo("Admin verified driver applicant", {
+        adminId: actor.id,
+        driverId: idCheck.data,
+        decision: parsed.data.decision
+      });
+      res.json({ driver });
     })
   );
   app.patch(
@@ -1207,6 +1639,8 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
     authMiddleware,
     requireRole("admin"),
     asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
       const idCheck = uuidSchema.safeParse(req.params.userId);
       if (!idCheck.success) {
         res.status(400).json({ error: "ID driver tidak valid." });
@@ -1223,6 +1657,27 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
         return;
       }
       res.json({ driverProfile: driver });
+    })
+  );
+  app.delete(
+    "/api/admin/drivers/:userId",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: "ID driver tidak valid." });
+        return;
+      }
+      const deleted = await repo.deleteDriver(idCheck.data);
+      if (!deleted) {
+        res.status(404).json({ error: "Driver tidak ditemukan." });
+        return;
+      }
+      logInfo("Admin deleted driver", { adminId: actor.id, driverId: idCheck.data });
+      res.json({ ok: true });
     })
   );
   app.get(
@@ -1375,6 +1830,139 @@ data: ${JSON.stringify({ status: order.status, orderId: order.id })}
       res.json({ tariff });
     })
   );
+  app.get(
+    "/api/admin/team",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth.sub);
+      if (!actor || actor.role !== "admin" || !actor.is_active) {
+        res.status(403).json({ error: "Akses admin tidak aktif." });
+        return;
+      }
+      const admins = await repo.listAdmins();
+      res.json({ admins: admins.map(toPublicAdminUser) });
+    })
+  );
+  app.post(
+    "/api/admin/team",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth.sub);
+      if (!actor || actor.role !== "admin" || !actor.is_active) {
+        res.status(403).json({ error: "Akses admin tidak aktif." });
+        return;
+      }
+      const parsed = createAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const data = parsed.data;
+      const existing = await repo.findUserByEmail(data.email);
+      if (existing) {
+        res.status(409).json({
+          error: "Email sudah terdaftar di sistem. Gunakan email admin lain yang unik."
+        });
+        return;
+      }
+      const passwordHash = await hashPassword(data.password);
+      const { user } = await repo.createUser({
+        email: data.email,
+        fullName: data.fullName,
+        passwordHash,
+        role: "admin",
+        adminRole: data.adminRole
+      });
+      logInfo("Admin team member added", {
+        createdBy: actor.id,
+        newAdminId: user.id,
+        adminRole: user.admin_role
+      });
+      res.status(201).json({ admin: toPublicAdminUser(user) });
+    })
+  );
+  app.patch(
+    "/api/admin/team/:id",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth.sub);
+      if (!actor || actor.role !== "admin" || !actor.is_active) {
+        res.status(403).json({ error: "Akses admin tidak aktif." });
+        return;
+      }
+      const idCheck = uuidSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ error: "ID admin tidak valid." });
+        return;
+      }
+      const parsed = updateAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const target = await repo.findUserById(idCheck.data);
+      if (!target || target.role !== "admin") {
+        res.status(404).json({ error: "Akun admin tidak ditemukan." });
+        return;
+      }
+      if (target.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
+        res.status(403).json({
+          error: `Admin utama (${PRIMARY_SUPER_ADMIN_EMAIL}) tetap Super Admin dan tidak boleh diubah perannya atau dinonaktifkan.`
+        });
+        return;
+      }
+      const updated = await repo.updateAdminMember(target.id, parsed.data);
+      if (!updated) {
+        res.status(404).json({ error: "Akun admin tidak ditemukan." });
+        return;
+      }
+      res.json({ admin: toPublicAdminUser(updated) });
+    })
+  );
+  app.delete(
+    "/api/admin/team/:id",
+    authMiddleware,
+    requireRole("admin"),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth.sub);
+      if (!actor || actor.role !== "admin" || !actor.is_active) {
+        res.status(403).json({ error: "Akses admin tidak aktif." });
+        return;
+      }
+      const idCheck = uuidSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ error: "ID admin tidak valid." });
+        return;
+      }
+      const target = await repo.findUserById(idCheck.data);
+      if (!target || target.role !== "admin") {
+        res.status(404).json({ error: "Akun admin tidak ditemukan." });
+        return;
+      }
+      if (target.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
+        res.status(403).json({
+          error: `Admin utama (${PRIMARY_SUPER_ADMIN_EMAIL}) tidak dapat dihapus.`
+        });
+        return;
+      }
+      if (target.id === actor.id) {
+        res.status(400).json({
+          error: "Anda tidak dapat menghapus akun admin yang sedang dipakai login."
+        });
+        return;
+      }
+      const deleted = await repo.deleteAdminMember(target.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Akun admin tidak ditemukan." });
+        return;
+      }
+      logInfo("Admin team member removed", { removedBy: actor.id, removedAdminId: target.id });
+      res.json({ ok: true });
+    })
+  );
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Endpoint tidak ditemukan." });
   });
@@ -1447,6 +2035,7 @@ var MemoryRepository = class {
   constructor() {
     this.users = /* @__PURE__ */ new Map();
     this.drivers = /* @__PURE__ */ new Map();
+    this.driverDocuments = /* @__PURE__ */ new Map();
     this.tariffs = /* @__PURE__ */ new Map();
     this.products = /* @__PURE__ */ new Map();
     this.promos = /* @__PURE__ */ new Map();
@@ -1547,13 +2136,16 @@ var MemoryRepository = class {
       }
     }
     const ts = nowIso();
+    const normalizedEmail = input.email.toLowerCase();
+    const resolvedAdminRole = normalizedEmail === PRIMARY_SUPER_ADMIN_EMAIL ? "Super Admin" : input.adminRole || "Admin Operasional";
     const user = {
       id: crypto3.randomUUID(),
-      email: input.email.toLowerCase(),
+      email: normalizedEmail,
       phone: input.phone || null,
       full_name: input.fullName,
       password_hash: input.passwordHash,
       role: input.role,
+      admin_role: resolvedAdminRole,
       is_active: true,
       created_at: ts,
       updated_at: ts
@@ -1561,6 +2153,7 @@ var MemoryRepository = class {
     this.users.set(user.id, user);
     let driverProfile;
     if (input.role === "driver" && input.driverProfile) {
+      const verificationStatus = input.driverProfile.verificationStatus || "pending";
       driverProfile = {
         user_id: user.id,
         vehicle_type: input.driverProfile.vehicleType,
@@ -1569,20 +2162,73 @@ var MemoryRepository = class {
         city: input.driverProfile.city || "Jakarta",
         status: "offline",
         rating: 5,
+        rating_override: null,
         total_trips: 0,
         last_lat: null,
         last_lng: null,
         location_updated_at: null,
-        verified_by_admin: false,
+        verified_by_admin: verificationStatus === "approved",
+        verification_status: verificationStatus,
+        rejection_reason: null,
+        verified_at: null,
+        verified_by: null,
         created_at: ts,
         updated_at: ts
       };
       this.drivers.set(user.id, driverProfile);
+      if (input.driverDocuments && input.driverDocuments.length > 0) {
+        for (const doc of input.driverDocuments) {
+          const rec = {
+            id: crypto3.randomUUID(),
+            user_id: user.id,
+            doc_type: doc.docType,
+            mime_type: doc.mimeType,
+            file_name: doc.fileName,
+            size_bytes: doc.imageData.length,
+            image_data: doc.imageData,
+            created_at: ts
+          };
+          this.driverDocuments.set(`${user.id}:${doc.docType}`, rec);
+        }
+      }
     }
     return {
       user: { ...user },
       driverProfile: driverProfile ? { ...driverProfile } : void 0
     };
+  }
+  async listAdmins() {
+    return Array.from(this.users.values()).filter((u) => u.role === "admin").sort((a, b) => {
+      const aPrim = a.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL ? 0 : 1;
+      const bPrim = b.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL ? 0 : 1;
+      if (aPrim !== bPrim) return aPrim - bPrim;
+      return a.created_at.localeCompare(b.created_at);
+    }).map((u) => ({ ...u }));
+  }
+  async updateAdminMember(id, patch) {
+    const u = this.users.get(id);
+    if (!u || u.role !== "admin") return null;
+    if (patch.adminRole !== void 0) u.admin_role = patch.adminRole;
+    if (patch.isActive !== void 0) u.is_active = patch.isActive;
+    u.updated_at = nowIso();
+    return { ...u };
+  }
+  async syncAdminCredential(id, patch) {
+    const u = this.users.get(id);
+    if (!u) return null;
+    if (patch.role !== void 0) u.role = patch.role;
+    if (patch.adminRole !== void 0) u.admin_role = patch.adminRole;
+    if (patch.isActive !== void 0) u.is_active = patch.isActive;
+    if (patch.passwordHash !== void 0) u.password_hash = patch.passwordHash;
+    if (patch.fullName !== void 0) u.full_name = patch.fullName;
+    u.updated_at = nowIso();
+    return { ...u };
+  }
+  async deleteAdminMember(id) {
+    const u = this.users.get(id);
+    if (!u || u.role !== "admin") return false;
+    if (u.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) return false;
+    return this.users.delete(id);
   }
   async getDriverProfile(userId) {
     const d = this.drivers.get(userId);
@@ -1605,6 +2251,9 @@ var MemoryRepository = class {
   async listDrivers(filter) {
     const out = [];
     for (const d of this.drivers.values()) {
+      if (filter?.verificationStatus && d.verification_status !== filter.verificationStatus) {
+        continue;
+      }
       if (filter?.status && d.status !== filter.status) continue;
       if (filter?.city && d.city.toLowerCase() !== filter.city.toLowerCase()) continue;
       const u = this.users.get(d.user_id);
@@ -1619,6 +2268,71 @@ var MemoryRepository = class {
     }
     return out;
   }
+  async listDriverApplicants(status = "all") {
+    const out = [];
+    for (const d of this.drivers.values()) {
+      if (status === "pending" && d.verification_status !== "pending") continue;
+      if (status === "rejected" && d.verification_status !== "rejected") continue;
+      if (status === "all" && d.verification_status !== "pending" && d.verification_status !== "rejected") {
+        continue;
+      }
+      const u = this.users.get(d.user_id);
+      if (!u) continue;
+      const documents = [];
+      for (const docType of ["ktp", "sim", "stnk", "skck", "profil"]) {
+        if (this.driverDocuments.has(`${d.user_id}:${docType}`)) {
+          documents.push(docType);
+        }
+      }
+      out.push({
+        ...d,
+        full_name: u.full_name,
+        email: u.email,
+        phone: u.phone,
+        is_active: u.is_active,
+        documents
+      });
+    }
+    return out.sort((a, b) => {
+      if (a.verification_status !== b.verification_status) {
+        return a.verification_status === "pending" ? -1 : 1;
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }
+  async getDriverDocument(userId, docType) {
+    const doc = this.driverDocuments.get(`${userId}:${docType}`);
+    return doc ? { ...doc } : null;
+  }
+  async verifyDriver(userId, decision, adminUserId, reason) {
+    const d = this.drivers.get(userId);
+    const u = this.users.get(userId);
+    if (!d || !u) return null;
+    const ts = nowIso();
+    d.verification_status = decision;
+    d.verified_by_admin = decision === "approved";
+    d.rejection_reason = decision === "rejected" ? reason?.trim() || null : null;
+    d.verified_at = ts;
+    d.verified_by = adminUserId;
+    d.updated_at = ts;
+    return {
+      ...d,
+      full_name: u.full_name,
+      email: u.email,
+      phone: u.phone,
+      is_active: u.is_active
+    };
+  }
+  async deleteDriver(userId) {
+    const u = this.users.get(userId);
+    if (!u || u.role !== "driver") return false;
+    this.users.delete(userId);
+    this.drivers.delete(userId);
+    for (const docType of ["ktp", "sim", "stnk", "skck", "profil"]) {
+      this.driverDocuments.delete(`${userId}:${docType}`);
+    }
+    return true;
+  }
   async adminUpdateDriver(userId, patch) {
     const d = this.drivers.get(userId);
     if (!d) return null;
@@ -1626,6 +2340,7 @@ var MemoryRepository = class {
     if (patch.verifiedByAdmin !== void 0) d.verified_by_admin = patch.verifiedByAdmin;
     if (patch.city !== void 0) d.city = patch.city;
     if (patch.vehicleModel !== void 0) d.vehicle_model = patch.vehicleModel;
+    if (patch.ratingOverride !== void 0) d.rating_override = patch.ratingOverride;
     d.updated_at = nowIso();
     return { ...d };
   }
@@ -1967,8 +2682,28 @@ function mapPromo(row) {
     valid_until: row.valid_until instanceof Date ? row.valid_until.toISOString().slice(0, 10) : String(row.valid_until).slice(0, 10)
   };
 }
+function mapDriverProfile(row) {
+  return {
+    ...row,
+    rating: Number(row.rating || 5),
+    rating_override: row.rating_override === null || row.rating_override === void 0 ? null : Number(row.rating_override),
+    total_trips: Number(row.total_trips || 0),
+    verification_status: row.verification_status || (row.verified_by_admin ? "approved" : "pending")
+  };
+}
+function mapDriverWithUser(row) {
+  return {
+    ...mapDriverProfile(row),
+    full_name: String(row.full_name || ""),
+    email: String(row.email || ""),
+    phone: row.phone ?? null,
+    is_active: Boolean(row.is_active)
+  };
+}
 var PostgresRepository = class {
   constructor(connectionString) {
+    this.adminSchemaEnsured = false;
+    this.driverSchemaEnsured = false;
     this.pool = new Pool({
       connectionString,
       max: 10,
@@ -1976,6 +2711,57 @@ var PostgresRepository = class {
       connectionTimeoutMillis: 8e3,
       ssl: connectionString.includes("localhost") || connectionString.includes("127.0.0.1") ? void 0 : { rejectUnauthorized: false }
     });
+  }
+  async ensureAdminSchema() {
+    if (this.adminSchemaEnsured) return;
+    await this.pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_role TEXT NOT NULL DEFAULT 'Admin Operasional';
+      UPDATE users
+      SET admin_role = 'Super Admin', is_active = TRUE
+      WHERE LOWER(email) = LOWER('${PRIMARY_SUPER_ADMIN_EMAIL}') AND role = 'admin';
+    `);
+    this.adminSchemaEnsured = true;
+  }
+  async ensureDriverSchema() {
+    if (this.driverSchemaEnsured) return;
+    await this.ensureAdminSchema();
+    await this.pool.query(`
+      ALTER TABLE driver_profiles
+        DROP CONSTRAINT IF EXISTS driver_profiles_vehicle_type_check;
+      ALTER TABLE driver_profiles
+        ADD CONSTRAINT driver_profiles_vehicle_type_check
+        CHECK (vehicle_type IN ('motor', 'mobil', 'kurir'));
+      ALTER TABLE driver_profiles
+        ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'pending';
+      ALTER TABLE driver_profiles
+        DROP CONSTRAINT IF EXISTS chk_driver_profiles_verification_status;
+      ALTER TABLE driver_profiles
+        ADD CONSTRAINT chk_driver_profiles_verification_status
+        CHECK (verification_status IN ('pending', 'approved', 'rejected'));
+      ALTER TABLE driver_profiles
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS verified_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS rating_override NUMERIC(3,2);
+      UPDATE driver_profiles
+      SET verification_status = 'approved'
+      WHERE verified_by_admin = TRUE AND verification_status = 'pending';
+      CREATE INDEX IF NOT EXISTS idx_driver_profiles_verification_status
+        ON driver_profiles (verification_status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS driver_documents (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        doc_type TEXT NOT NULL CHECK (doc_type IN ('ktp', 'sim', 'stnk', 'skck', 'profil')),
+        mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+        file_name TEXT NOT NULL DEFAULT '',
+        size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152),
+        image_data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, doc_type)
+      );
+      CREATE INDEX IF NOT EXISTS idx_driver_documents_user ON driver_documents (user_id);
+    `);
+    this.driverSchemaEnsured = true;
   }
   async ping() {
     try {
@@ -1989,6 +2775,7 @@ var PostgresRepository = class {
     await this.pool.end();
   }
   async findUserByEmail(email) {
+    await this.ensureAdminSchema();
     const res = await this.pool.query(
       "SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
       [email]
@@ -1996,41 +2783,74 @@ var PostgresRepository = class {
     return res.rows[0] || null;
   }
   async findUserById(id) {
+    await this.ensureAdminSchema();
     const res = await this.pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [id]);
     return res.rows[0] || null;
   }
   async createUser(input) {
+    await this.ensureDriverSchema();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      const normalizedEmail = input.email.toLowerCase();
+      const resolvedAdminRole = normalizedEmail === PRIMARY_SUPER_ADMIN_EMAIL ? "Super Admin" : input.adminRole || "Admin Operasional";
       const userRes = await client.query(
-        `INSERT INTO users (email, phone, full_name, password_hash, role)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO users (email, phone, full_name, password_hash, role, admin_role)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
         [
-          input.email.toLowerCase(),
+          normalizedEmail,
           input.phone || null,
           input.fullName,
           input.passwordHash,
-          input.role
+          input.role,
+          resolvedAdminRole
         ]
       );
       const user = userRes.rows[0];
       let driverProfile;
       if (input.role === "driver" && input.driverProfile) {
+        const verificationStatus = input.driverProfile.verificationStatus || "pending";
+        const verifiedByAdmin = verificationStatus === "approved";
         const dpRes = await client.query(
-          `INSERT INTO driver_profiles (user_id, vehicle_type, vehicle_model, plate_number, city, status)
-           VALUES ($1, $2, $3, $4, $5, 'offline')
+          `INSERT INTO driver_profiles (
+             user_id, vehicle_type, vehicle_model, plate_number, city, status,
+             verified_by_admin, verification_status
+           )
+           VALUES ($1, $2, $3, $4, $5, 'offline', $6, $7)
            RETURNING *`,
           [
             user.id,
             input.driverProfile.vehicleType,
             input.driverProfile.vehicleModel,
             input.driverProfile.plateNumber.toUpperCase(),
-            input.driverProfile.city || "Jakarta"
+            input.driverProfile.city || "Jakarta",
+            verifiedByAdmin,
+            verificationStatus
           ]
         );
-        driverProfile = dpRes.rows[0];
+        driverProfile = mapDriverProfile(dpRes.rows[0]);
+        if (input.driverDocuments && input.driverDocuments.length > 0) {
+          for (const doc of input.driverDocuments) {
+            await client.query(
+              `INSERT INTO driver_documents (user_id, doc_type, mime_type, file_name, size_bytes, image_data)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (user_id, doc_type)
+               DO UPDATE SET mime_type = EXCLUDED.mime_type,
+                             file_name = EXCLUDED.file_name,
+                             size_bytes = EXCLUDED.size_bytes,
+                             image_data = EXCLUDED.image_data`,
+              [
+                user.id,
+                doc.docType,
+                doc.mimeType,
+                doc.fileName,
+                doc.imageData.length,
+                doc.imageData
+              ]
+            );
+          }
+        }
       }
       await client.query("COMMIT");
       return { user, driverProfile };
@@ -2041,14 +2861,71 @@ var PostgresRepository = class {
       client.release();
     }
   }
+  async listAdmins() {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `SELECT * FROM users
+       WHERE role = 'admin'
+       ORDER BY
+         CASE WHEN LOWER(email) = LOWER($1) THEN 0 ELSE 1 END ASC,
+         created_at ASC`,
+      [PRIMARY_SUPER_ADMIN_EMAIL]
+    );
+    return res.rows;
+  }
+  async updateAdminMember(id, patch) {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `UPDATE users
+       SET admin_role = COALESCE($2, admin_role),
+           is_active = COALESCE($3, is_active)
+       WHERE id = $1 AND role = 'admin'
+       RETURNING *`,
+      [id, patch.adminRole ?? null, patch.isActive ?? null]
+    );
+    return res.rows[0] || null;
+  }
+  async syncAdminCredential(id, patch) {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `UPDATE users
+       SET role = COALESCE($2, role),
+           admin_role = COALESCE($3, admin_role),
+           is_active = COALESCE($4, is_active),
+           password_hash = COALESCE($5, password_hash),
+           full_name = COALESCE($6, full_name)
+       WHERE id = $1
+       RETURNING *`,
+      [
+        id,
+        patch.role ?? null,
+        patch.adminRole ?? null,
+        patch.isActive ?? null,
+        patch.passwordHash ?? null,
+        patch.fullName ?? null
+      ]
+    );
+    return res.rows[0] || null;
+  }
+  async deleteAdminMember(id) {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `DELETE FROM users
+       WHERE id = $1 AND role = 'admin' AND LOWER(email) <> LOWER($2)`,
+      [id, PRIMARY_SUPER_ADMIN_EMAIL]
+    );
+    return (res.rowCount || 0) > 0;
+  }
   async getDriverProfile(userId) {
+    await this.ensureDriverSchema();
     const res = await this.pool.query(
       "SELECT * FROM driver_profiles WHERE user_id = $1 LIMIT 1",
       [userId]
     );
-    return res.rows[0] || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
   async updateDriverStatus(userId, patch) {
+    await this.ensureDriverSchema();
     const hasCoords = patch.lat !== void 0 && patch.lng !== void 0;
     const res = await this.pool.query(
       `UPDATE driver_profiles
@@ -2061,11 +2938,16 @@ var PostgresRepository = class {
        RETURNING *`,
       [userId, patch.status, hasCoords, patch.lat ?? null, patch.lng ?? null, patch.city ?? null]
     );
-    return res.rows[0] || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
   async listDrivers(filter) {
+    await this.ensureDriverSchema();
     const clauses = [];
     const params = [];
+    if (filter?.verificationStatus) {
+      params.push(filter.verificationStatus);
+      clauses.push(`dp.verification_status = $${params.length}`);
+    }
     if (filter?.status) {
       params.push(filter.status);
       clauses.push(`dp.status = $${params.length}`);
@@ -2083,15 +2965,98 @@ var PostgresRepository = class {
        ORDER BY dp.updated_at DESC`,
       params
     );
-    return res.rows;
+    return res.rows.map(mapDriverWithUser);
+  }
+  async listDriverApplicants(status = "all") {
+    await this.ensureDriverSchema();
+    const whereClause = status === "pending" ? `WHERE dp.verification_status = 'pending'` : status === "rejected" ? `WHERE dp.verification_status = 'rejected'` : `WHERE dp.verification_status IN ('pending', 'rejected')`;
+    const res = await this.pool.query(
+      `SELECT dp.*, u.full_name, u.email, u.phone, u.is_active,
+              COALESCE(
+                ARRAY(
+                  SELECT dd.doc_type
+                  FROM driver_documents dd
+                  WHERE dd.user_id = dp.user_id
+                  ORDER BY dd.doc_type
+                ),
+                ARRAY[]::text[]
+              ) AS documents
+       FROM driver_profiles dp
+       INNER JOIN users u ON u.id = dp.user_id
+       ${whereClause}
+       ORDER BY
+         CASE WHEN dp.verification_status = 'pending' THEN 0 ELSE 1 END ASC,
+         dp.created_at DESC`
+    );
+    return res.rows.map((row) => ({
+      ...mapDriverWithUser(row),
+      documents: Array.isArray(row.documents) ? row.documents : []
+    }));
+  }
+  async getDriverDocument(userId, docType) {
+    await this.ensureDriverSchema();
+    const res = await this.pool.query(
+      `SELECT id, user_id, doc_type, mime_type, file_name, size_bytes, image_data, created_at
+       FROM driver_documents
+       WHERE user_id = $1 AND doc_type = $2
+       LIMIT 1`,
+      [userId, docType]
+    );
+    if (!res.rows[0]) return null;
+    const row = res.rows[0];
+    return {
+      id: String(row.id),
+      user_id: String(row.user_id),
+      doc_type: row.doc_type,
+      mime_type: row.mime_type,
+      file_name: String(row.file_name || ""),
+      size_bytes: Number(row.size_bytes || 0),
+      image_data: Buffer.isBuffer(row.image_data) ? row.image_data : Buffer.from(row.image_data),
+      created_at: String(row.created_at)
+    };
+  }
+  async verifyDriver(userId, decision, adminUserId, reason) {
+    await this.ensureDriverSchema();
+    const verifiedByAdmin = decision === "approved";
+    const rejectionReason = decision === "rejected" ? reason?.trim() || null : null;
+    await this.pool.query(
+      `UPDATE driver_profiles
+       SET verification_status = $2,
+           verified_by_admin = $3,
+           rejection_reason = $4,
+           verified_at = NOW(),
+           verified_by = $5
+       WHERE user_id = $1`,
+      [userId, decision, verifiedByAdmin, rejectionReason, adminUserId]
+    );
+    const res = await this.pool.query(
+      `SELECT dp.*, u.full_name, u.email, u.phone, u.is_active
+       FROM driver_profiles dp
+       INNER JOIN users u ON u.id = dp.user_id
+       WHERE dp.user_id = $1
+       LIMIT 1`,
+      [userId]
+    );
+    return res.rows[0] ? mapDriverWithUser(res.rows[0]) : null;
+  }
+  async deleteDriver(userId) {
+    await this.ensureDriverSchema();
+    const res = await this.pool.query(
+      `DELETE FROM users WHERE id = $1 AND role = 'driver'`,
+      [userId]
+    );
+    return (res.rowCount || 0) > 0;
   }
   async adminUpdateDriver(userId, patch) {
+    await this.ensureDriverSchema();
+    const hasRatingOverride = patch.ratingOverride !== void 0;
     const res = await this.pool.query(
       `UPDATE driver_profiles
        SET status = COALESCE($2, status),
            verified_by_admin = COALESCE($3, verified_by_admin),
            city = COALESCE($4, city),
-           vehicle_model = COALESCE($5, vehicle_model)
+           vehicle_model = COALESCE($5, vehicle_model),
+           rating_override = CASE WHEN $6 THEN $7 ELSE rating_override END
        WHERE user_id = $1
        RETURNING *`,
       [
@@ -2099,10 +3064,12 @@ var PostgresRepository = class {
         patch.status ?? null,
         patch.verifiedByAdmin ?? null,
         patch.city ?? null,
-        patch.vehicleModel ?? null
+        patch.vehicleModel ?? null,
+        hasRatingOverride,
+        patch.ratingOverride ?? null
       ]
     );
-    return res.rows[0] || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
   async listTariffs(regionCode) {
     const res = regionCode ? await this.pool.query(
@@ -2564,6 +3531,101 @@ var PostgresRepository = class {
   }
 };
 
+// server/seedAdmins.ts
+var VALID_ADMIN_ROLES = /* @__PURE__ */ new Set([
+  "Super Admin",
+  "Admin Operasional",
+  "Admin Keuangan",
+  "Admin Support"
+]);
+function resolveAdminRole(raw, fallback) {
+  const trimmed = (raw || "").trim();
+  return VALID_ADMIN_ROLES.has(trimmed) ? trimmed : fallback;
+}
+function resolveConfiguredEnvAdmins(env) {
+  const specs = [];
+  const admin1Email = (env.ADMIN1_EMAIL || env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const admin1Password = (env.ADMIN1_PASSWORD || env.ADMIN_PASSWORD || "").trim();
+  const admin1Name = (env.ADMIN1_NAME || env.ADMIN_NAME || "Super Admin KamOjek").trim();
+  if (admin1Email && admin1Password) {
+    specs.push({
+      slot: "admin1",
+      email: admin1Email,
+      password: admin1Password,
+      fullName: admin1Name || "Super Admin KamOjek",
+      adminRole: "Super Admin",
+      enforceRoleOnExisting: true
+    });
+  }
+  const admin2Email = (env.ADMIN2_EMAIL || "").trim().toLowerCase();
+  const admin2Password = (env.ADMIN2_PASSWORD || "").trim();
+  const admin2Name = (env.ADMIN2_NAME || "Admin 2 KamOjek").trim();
+  const admin2Role = resolveAdminRole(env.ADMIN2_ROLE, "Admin Operasional");
+  if (admin2Email && admin2Password && admin2Email !== admin1Email) {
+    const isPrimary = admin2Email === PRIMARY_SUPER_ADMIN_EMAIL;
+    specs.push({
+      slot: "admin2",
+      email: admin2Email,
+      password: admin2Password,
+      fullName: admin2Name || "Admin 2 KamOjek",
+      adminRole: isPrimary ? "Super Admin" : admin2Role,
+      enforceRoleOnExisting: isPrimary
+    });
+  }
+  return specs;
+}
+async function syncConfiguredEnvAdmins(repo, env = process.env) {
+  const specs = resolveConfiguredEnvAdmins(env);
+  if (specs.length === 0) return;
+  for (const spec of specs) {
+    try {
+      const existing = await repo.findUserByEmail(spec.email);
+      if (!existing) {
+        const passwordHash = await hashPassword(spec.password);
+        await repo.createUser({
+          email: spec.email,
+          fullName: spec.fullName,
+          passwordHash,
+          role: "admin",
+          adminRole: spec.adminRole
+        });
+        logInfo("Akun admin dari environment disinkronkan (baru)", {
+          slot: spec.slot,
+          email: spec.email,
+          adminRole: spec.adminRole
+        });
+        continue;
+      }
+      const passwordMatches = await verifyPassword(spec.password, existing.password_hash);
+      const isPrimary = spec.email === PRIMARY_SUPER_ADMIN_EMAIL;
+      const needsRolePromotion = existing.role !== "admin";
+      const needsActive = !existing.is_active;
+      const targetAdminRole = isPrimary ? existing.admin_role !== "Super Admin" ? "Super Admin" : void 0 : spec.enforceRoleOnExisting && existing.admin_role !== spec.adminRole ? spec.adminRole : needsRolePromotion ? spec.adminRole : void 0;
+      if (!passwordMatches || needsRolePromotion || needsActive || targetAdminRole !== void 0) {
+        const nextPasswordHash = passwordMatches ? void 0 : await hashPassword(spec.password);
+        await repo.syncAdminCredential(existing.id, {
+          ...needsRolePromotion ? { role: "admin" } : {},
+          ...needsActive ? { isActive: true } : {},
+          ...targetAdminRole !== void 0 ? { adminRole: targetAdminRole } : {},
+          ...nextPasswordHash ? { passwordHash: nextPasswordHash } : {}
+        });
+        logInfo("Akun admin dari environment diperbarui", {
+          slot: spec.slot,
+          email: spec.email,
+          passwordUpdated: !passwordMatches,
+          roleUpdated: Boolean(needsRolePromotion || targetAdminRole)
+        });
+      }
+    } catch (err) {
+      logError("Gagal menyinkronkan akun admin dari environment", {
+        slot: spec.slot,
+        email: spec.email,
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+}
+
 // server/index.ts
 async function start() {
   const config = loadConfig();
@@ -2595,6 +3657,7 @@ async function start() {
     storageMode = "memory";
     databaseConfigured = false;
   }
+  await syncConfiguredEnvAdmins(repo);
   if (config.usingEphemeralJwtSecret) {
     logInfo("JWT_SECRET kosong \u2014 memakai secret sementara khusus sesi simulasi/dev.");
   }

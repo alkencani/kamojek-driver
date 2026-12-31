@@ -215,18 +215,11 @@ function isAdminRouteLocation(): boolean {
   );
 }
 
-function clearAdminRouteLocation(): void {
+function ensureAdminHashRoute(): void {
   if (typeof window === 'undefined') return;
-  const cleanHash = window.location.hash.toLowerCase().startsWith('#/admin')
-    ? ''
-    : window.location.hash;
-  const cleanPath =
-    window.location.pathname.toLowerCase() === '/admin' ||
-    window.location.pathname.toLowerCase().startsWith('/admin/')
-      ? '/'
-      : window.location.pathname;
-  if (cleanHash !== window.location.hash || cleanPath !== window.location.pathname) {
-    window.history.replaceState(null, '', `${cleanPath}${window.location.search}${cleanHash}`);
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+  if (hash !== '#/admin') {
+    window.history.replaceState(null, '', '/#/admin');
   }
 }
 
@@ -388,13 +381,9 @@ export default function App() {
   >('jual');
 
   // Admin & shared editable catalog state
-  // When backend API is configured, always require fresh server login (role = 'admin', JWT in memory only)
-  const [adminLoggedIn, setAdminLoggedIn] = useState<boolean>(() =>
-    isBackendConfigured() ? false : loadStorage(STORAGE_KEYS.adminLoggedIn, false)
-  );
-  const [adminName, setAdminName] = useState<string>(() =>
-    loadStorage(STORAGE_KEYS.adminName, 'Admin KamOj')
-  );
+  // Always require fresh server login (role = 'admin', JWT in memory only)
+  const [adminLoggedIn, setAdminLoggedIn] = useState<boolean>(false);
+  const [adminName, setAdminName] = useState<string>('Admin KamOj');
   const [adminSeedOrders, setAdminSeedOrders] = useState<AdminSeedOrder[]>(() =>
     loadStorage(STORAGE_KEYS.adminSeedOrders, DEFAULT_ADMIN_SEED_ORDERS)
   );
@@ -494,11 +483,15 @@ export default function App() {
   useEffect(() => saveStorage(STORAGE_KEYS.activeFoodOrderId, activeFoodOrderId), [activeFoodOrderId]);
   useEffect(() => saveStorage(STORAGE_KEYS.designOrders, designOrders), [designOrders]);
   useEffect(() => {
-    if (!isBackendConfigured()) {
-      saveStorage(STORAGE_KEYS.adminLoggedIn, adminLoggedIn);
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.adminLoggedIn);
+      window.localStorage.removeItem(STORAGE_KEYS.adminName);
+      window.sessionStorage.removeItem(STORAGE_KEYS.adminLoggedIn);
+      window.sessionStorage.removeItem(STORAGE_KEYS.adminName);
+    } catch {
+      // Ignore storage cleanup error
     }
-  }, [adminLoggedIn]);
-  useEffect(() => saveStorage(STORAGE_KEYS.adminName, adminName), [adminName]);
+  }, []);
   useEffect(() => saveStorage(STORAGE_KEYS.adminSeedOrders, adminSeedOrders), [adminSeedOrders]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminDrivers, adminDrivers), [adminDrivers]);
   useEffect(() => saveStorage(STORAGE_KEYS.adminReviews, driverReviews), [driverReviews]);
@@ -2752,7 +2745,7 @@ export default function App() {
         />
       )}
 
-      {/* ADMIN DASHBOARD (SEPARATE FULL-SCREEN AREA, SIMULATED AUTH) */}
+      {/* ADMIN DASHBOARD (SEPARATE FULL-SCREEN AREA, DATABASE AUTH) */}
       {stage === 'admin' && (
         <AdminDashboard
           adminLoggedIn={adminLoggedIn}
@@ -2763,22 +2756,28 @@ export default function App() {
             setAdminName(name);
             setAdminLoggedIn(true);
             pushToast(
-              isBackendConfigured() ? 'Login Admin berhasil' : 'Masuk Admin (Simulasi)',
-              isBackendConfigured()
-                ? 'Sesi admin aktif terverifikasi dari backend.'
-                : 'Data disimpan lokal di perangkat Anda.'
+              'Login Admin berhasil',
+              'Sesi admin aktif terverifikasi dari database.'
             );
           }}
           onAdminLogout={() => {
             setAuthToken(null);
             setAdminLoggedIn(false);
-            clearAdminRouteLocation();
-            setStage('home');
-            pushToast('Keluar dari Admin');
-          }}
-          onExitToApp={() => {
-            clearAdminRouteLocation();
-            setStage('home');
+            setAdminName('Admin KamOj');
+            try {
+              window.localStorage.removeItem(STORAGE_KEYS.adminLoggedIn);
+              window.localStorage.removeItem(STORAGE_KEYS.adminName);
+              window.sessionStorage.removeItem(STORAGE_KEYS.adminLoggedIn);
+              window.sessionStorage.removeItem(STORAGE_KEYS.adminName);
+            } catch {
+              // Ignore storage cleanup error
+            }
+            ensureAdminHashRoute();
+            setStage('admin');
+            pushToast(
+              'Keluar dari Admin',
+              'Sesi admin berakhir. Masuk ulang untuk membuka dashboard.'
+            );
           }}
           rideOrders={orders}
           foodOrders={foodOrders}
@@ -2900,16 +2899,8 @@ export default function App() {
               prev.map((o) => (o.id === id ? { ...o, status } : o))
             );
           }}
-          drivers={adminDrivers}
-          onDriversChange={setAdminDrivers}
           reviews={driverReviews}
           onReviewsChange={setDriverReviews}
-          designCatalog={designCatalog}
-          onDesignCatalogChange={setDesignCatalog}
-          designServices={designServices}
-          onDesignServicesChange={setDesignServices}
-          ebookCatalog={ebookCatalog}
-          onEbookCatalogChange={setEbookCatalog}
           videoCatalog={videoCatalog}
           onVideoCatalogChange={setVideoCatalog}
           videoServices={videoServices}

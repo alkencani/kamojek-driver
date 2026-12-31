@@ -1,8 +1,14 @@
 import {
+  AdminSubRole,
+  AllowedImageMime,
   ChatMessageRecord,
+  DriverApplicantWithDocs,
+  DriverDocType,
+  DriverDocumentRecord,
   DriverProfileRecord,
   DriverStatus,
   DriverVehicleType,
+  DriverVerificationStatus,
   DriverWithUser,
   OrderRecord,
   OrderStatus,
@@ -19,18 +25,28 @@ import {
   UserRole,
 } from '../types.ts';
 
+export interface DriverDocumentInput {
+  docType: DriverDocType;
+  mimeType: AllowedImageMime;
+  fileName: string;
+  imageData: Buffer;
+}
+
 export interface CreateUserInput {
   email: string;
   phone?: string;
   fullName: string;
   passwordHash: string;
   role: UserRole;
+  adminRole?: AdminSubRole;
   driverProfile?: {
     vehicleType: DriverVehicleType;
     vehicleModel: string;
     plateNumber: string;
     city: string;
+    verificationStatus?: DriverVerificationStatus;
   };
+  driverDocuments?: DriverDocumentInput[];
 }
 
 export interface CreateOrderInput {
@@ -74,16 +90,45 @@ export interface DataRepository {
   ping(): Promise<boolean>;
   close(): Promise<void>;
 
-  // Users & drivers
+  // Users, admins & drivers
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
   createUser(input: CreateUserInput): Promise<{ user: UserRecord; driverProfile?: DriverProfileRecord }>;
+  listAdmins(): Promise<UserRecord[]>;
+  updateAdminMember(
+    id: string,
+    patch: { adminRole?: AdminSubRole; isActive?: boolean }
+  ): Promise<UserRecord | null>;
+  syncAdminCredential(
+    id: string,
+    patch: {
+      role?: UserRole;
+      adminRole?: AdminSubRole;
+      isActive?: boolean;
+      passwordHash?: string;
+      fullName?: string;
+    }
+  ): Promise<UserRecord | null>;
+  deleteAdminMember(id: string): Promise<boolean>;
   getDriverProfile(userId: string): Promise<DriverProfileRecord | null>;
   updateDriverStatus(
     userId: string,
     patch: { status: DriverStatus; lat?: number; lng?: number; city?: string }
   ): Promise<DriverProfileRecord | null>;
-  listDrivers(filter?: { city?: string; status?: DriverStatus }): Promise<DriverWithUser[]>;
+  listDrivers(filter?: {
+    city?: string;
+    status?: DriverStatus;
+    verificationStatus?: DriverVerificationStatus;
+  }): Promise<DriverWithUser[]>;
+  listDriverApplicants(status?: 'pending' | 'rejected' | 'all'): Promise<DriverApplicantWithDocs[]>;
+  getDriverDocument(userId: string, docType: DriverDocType): Promise<DriverDocumentRecord | null>;
+  verifyDriver(
+    userId: string,
+    decision: 'approved' | 'rejected',
+    adminUserId: string,
+    reason?: string
+  ): Promise<DriverWithUser | null>;
+  deleteDriver(userId: string): Promise<boolean>;
   adminUpdateDriver(
     userId: string,
     patch: {
@@ -91,6 +136,7 @@ export interface DataRepository {
       verifiedByAdmin?: boolean;
       city?: string;
       vehicleModel?: string;
+      ratingOverride?: number | null;
     }
   ): Promise<DriverProfileRecord | null>;
 

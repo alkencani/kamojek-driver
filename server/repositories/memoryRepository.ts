@@ -1,20 +1,27 @@
 import crypto from 'crypto';
 import {
+  AdminSubRole,
   ChatMessageRecord,
+  DriverApplicantWithDocs,
+  DriverDocType,
+  DriverDocumentRecord,
   DriverProfileRecord,
   DriverStatus,
   DriverVehicleType,
+  DriverVerificationStatus,
   DriverWithUser,
   OrderRecord,
   OrderStatus,
   OrderStatusHistoryRecord,
   PaymentRecord,
+  PRIMARY_SUPER_ADMIN_EMAIL,
   ProductRecord,
   ProductType,
   PromoRecord,
   TariffRecord,
   TariffServiceType,
   UserRecord,
+  UserRole,
 } from '../types.ts';
 import {
   ClaimOrderResult,
@@ -31,6 +38,7 @@ function nowIso(): string {
 export class MemoryRepository implements DataRepository {
   private users = new Map<string, UserRecord>();
   private drivers = new Map<string, DriverProfileRecord>();
+  private driverDocuments = new Map<string, DriverDocumentRecord>();
   private tariffs = new Map<string, TariffRecord>();
   private products = new Map<string, ProductRecord>();
   private promos = new Map<string, PromoRecord>();
@@ -145,13 +153,19 @@ export class MemoryRepository implements DataRepository {
     }
 
     const ts = nowIso();
+    const normalizedEmail = input.email.toLowerCase();
+    const resolvedAdminRole: AdminSubRole =
+      normalizedEmail === PRIMARY_SUPER_ADMIN_EMAIL
+        ? 'Super Admin'
+        : input.adminRole || 'Admin Operasional';
     const user: UserRecord = {
       id: crypto.randomUUID(),
-      email: input.email.toLowerCase(),
+      email: normalizedEmail,
       phone: input.phone || null,
       full_name: input.fullName,
       password_hash: input.passwordHash,
       role: input.role,
+      admin_role: resolvedAdminRole,
       is_active: true,
       created_at: ts,
       updated_at: ts,
@@ -160,6 +174,8 @@ export class MemoryRepository implements DataRepository {
 
     let driverProfile: DriverProfileRecord | undefined;
     if (input.role === 'driver' && input.driverProfile) {
+      const verificationStatus: DriverVerificationStatus =
+        input.driverProfile.verificationStatus || 'pending';
       driverProfile = {
         user_id: user.id,
         vehicle_type: input.driverProfile.vehicleType,
@@ -168,21 +184,94 @@ export class MemoryRepository implements DataRepository {
         city: input.driverProfile.city || 'Jakarta',
         status: 'offline',
         rating: 5.0,
+        rating_override: null,
         total_trips: 0,
         last_lat: null,
         last_lng: null,
         location_updated_at: null,
-        verified_by_admin: false,
+        verified_by_admin: verificationStatus === 'approved',
+        verification_status: verificationStatus,
+        rejection_reason: null,
+        verified_at: null,
+        verified_by: null,
         created_at: ts,
         updated_at: ts,
       };
       this.drivers.set(user.id, driverProfile);
+
+      if (input.driverDocuments && input.driverDocuments.length > 0) {
+        for (const doc of input.driverDocuments) {
+          const rec: DriverDocumentRecord = {
+            id: crypto.randomUUID(),
+            user_id: user.id,
+            doc_type: doc.docType,
+            mime_type: doc.mimeType,
+            file_name: doc.fileName,
+            size_bytes: doc.imageData.length,
+            image_data: doc.imageData,
+            created_at: ts,
+          };
+          this.driverDocuments.set(`${user.id}:${doc.docType}`, rec);
+        }
+      }
     }
 
     return {
       user: { ...user },
       driverProfile: driverProfile ? { ...driverProfile } : undefined,
     };
+  }
+
+  async listAdmins(): Promise<UserRecord[]> {
+    return Array.from(this.users.values())
+      .filter((u) => u.role === 'admin')
+      .sort((a, b) => {
+        const aPrim = a.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL ? 0 : 1;
+        const bPrim = b.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL ? 0 : 1;
+        if (aPrim !== bPrim) return aPrim - bPrim;
+        return a.created_at.localeCompare(b.created_at);
+      })
+      .map((u) => ({ ...u }));
+  }
+
+  async updateAdminMember(
+    id: string,
+    patch: { adminRole?: AdminSubRole; isActive?: boolean }
+  ): Promise<UserRecord | null> {
+    const u = this.users.get(id);
+    if (!u || u.role !== 'admin') return null;
+    if (patch.adminRole !== undefined) u.admin_role = patch.adminRole;
+    if (patch.isActive !== undefined) u.is_active = patch.isActive;
+    u.updated_at = nowIso();
+    return { ...u };
+  }
+
+  async syncAdminCredential(
+    id: string,
+    patch: {
+      role?: UserRole;
+      adminRole?: AdminSubRole;
+      isActive?: boolean;
+      passwordHash?: string;
+      fullName?: string;
+    }
+  ): Promise<UserRecord | null> {
+    const u = this.users.get(id);
+    if (!u) return null;
+    if (patch.role !== undefined) u.role = patch.role;
+    if (patch.adminRole !== undefined) u.admin_role = patch.adminRole;
+    if (patch.isActive !== undefined) u.is_active = patch.isActive;
+    if (patch.passwordHash !== undefined) u.password_hash = patch.passwordHash;
+    if (patch.fullName !== undefined) u.full_name = patch.fullName;
+    u.updated_at = nowIso();
+    return { ...u };
+  }
+
+  async deleteAdminMember(id: string): Promise<boolean> {
+    const u = this.users.get(id);
+    if (!u || u.role !== 'admin') return false;
+    if (u.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) return false;
+    return this.users.delete(id);
   }
 
   async getDriverProfile(userId: string): Promise<DriverProfileRecord | null> {
@@ -208,9 +297,16 @@ export class MemoryRepository implements DataRepository {
     return { ...d };
   }
 
-  async listDrivers(filter?: { city?: string; status?: DriverStatus }): Promise<DriverWithUser[]> {
+  async listDrivers(filter?: {
+    city?: string;
+    status?: DriverStatus;
+    verificationStatus?: DriverVerificationStatus;
+  }): Promise<DriverWithUser[]> {
     const out: DriverWithUser[] = [];
     for (const d of this.drivers.values()) {
+      if (filter?.verificationStatus && d.verification_status !== filter.verificationStatus) {
+        continue;
+      }
       if (filter?.status && d.status !== filter.status) continue;
       if (filter?.city && d.city.toLowerCase() !== filter.city.toLowerCase()) continue;
       const u = this.users.get(d.user_id);
@@ -226,6 +322,89 @@ export class MemoryRepository implements DataRepository {
     return out;
   }
 
+  async listDriverApplicants(
+    status: 'pending' | 'rejected' | 'all' = 'all'
+  ): Promise<DriverApplicantWithDocs[]> {
+    const out: DriverApplicantWithDocs[] = [];
+    for (const d of this.drivers.values()) {
+      if (status === 'pending' && d.verification_status !== 'pending') continue;
+      if (status === 'rejected' && d.verification_status !== 'rejected') continue;
+      if (
+        status === 'all' &&
+        d.verification_status !== 'pending' &&
+        d.verification_status !== 'rejected'
+      ) {
+        continue;
+      }
+      const u = this.users.get(d.user_id);
+      if (!u) continue;
+      const documents: DriverDocType[] = [];
+      for (const docType of ['ktp', 'sim', 'stnk', 'skck', 'profil'] as DriverDocType[]) {
+        if (this.driverDocuments.has(`${d.user_id}:${docType}`)) {
+          documents.push(docType);
+        }
+      }
+      out.push({
+        ...d,
+        full_name: u.full_name,
+        email: u.email,
+        phone: u.phone,
+        is_active: u.is_active,
+        documents,
+      });
+    }
+    return out.sort((a, b) => {
+      if (a.verification_status !== b.verification_status) {
+        return a.verification_status === 'pending' ? -1 : 1;
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }
+
+  async getDriverDocument(
+    userId: string,
+    docType: DriverDocType
+  ): Promise<DriverDocumentRecord | null> {
+    const doc = this.driverDocuments.get(`${userId}:${docType}`);
+    return doc ? { ...doc } : null;
+  }
+
+  async verifyDriver(
+    userId: string,
+    decision: 'approved' | 'rejected',
+    adminUserId: string,
+    reason?: string
+  ): Promise<DriverWithUser | null> {
+    const d = this.drivers.get(userId);
+    const u = this.users.get(userId);
+    if (!d || !u) return null;
+    const ts = nowIso();
+    d.verification_status = decision;
+    d.verified_by_admin = decision === 'approved';
+    d.rejection_reason = decision === 'rejected' ? reason?.trim() || null : null;
+    d.verified_at = ts;
+    d.verified_by = adminUserId;
+    d.updated_at = ts;
+    return {
+      ...d,
+      full_name: u.full_name,
+      email: u.email,
+      phone: u.phone,
+      is_active: u.is_active,
+    };
+  }
+
+  async deleteDriver(userId: string): Promise<boolean> {
+    const u = this.users.get(userId);
+    if (!u || u.role !== 'driver') return false;
+    this.users.delete(userId);
+    this.drivers.delete(userId);
+    for (const docType of ['ktp', 'sim', 'stnk', 'skck', 'profil'] as DriverDocType[]) {
+      this.driverDocuments.delete(`${userId}:${docType}`);
+    }
+    return true;
+  }
+
   async adminUpdateDriver(
     userId: string,
     patch: {
@@ -233,6 +412,7 @@ export class MemoryRepository implements DataRepository {
       verifiedByAdmin?: boolean;
       city?: string;
       vehicleModel?: string;
+      ratingOverride?: number | null;
     }
   ): Promise<DriverProfileRecord | null> {
     const d = this.drivers.get(userId);
@@ -241,6 +421,7 @@ export class MemoryRepository implements DataRepository {
     if (patch.verifiedByAdmin !== undefined) d.verified_by_admin = patch.verifiedByAdmin;
     if (patch.city !== undefined) d.city = patch.city;
     if (patch.vehicleModel !== undefined) d.vehicle_model = patch.vehicleModel;
+    if (patch.ratingOverride !== undefined) d.rating_override = patch.ratingOverride;
     d.updated_at = nowIso();
     return { ...d };
   }

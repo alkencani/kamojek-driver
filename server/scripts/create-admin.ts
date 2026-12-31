@@ -37,6 +37,7 @@ async function createFirstAdmin() {
       fullName,
       passwordHash,
       role: 'admin',
+      adminRole: 'Super Admin',
     });
 
     console.log(`Admin pertama berhasil dibuat: ${user.email} (id: ${user.id})`);

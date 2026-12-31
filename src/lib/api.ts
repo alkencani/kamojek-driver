@@ -7,6 +7,44 @@
  */
 
 export type ApiUserRole = 'customer' | 'driver' | 'admin';
+export type ApiAdminSubRole =
+  | 'Super Admin'
+  | 'Admin Operasional'
+  | 'Admin Keuangan'
+  | 'Admin Support';
+
+export type ApiDriverDocType = 'ktp' | 'sim' | 'stnk' | 'skck' | 'profil';
+export type ApiDriverVehicleType = 'motor' | 'mobil' | 'kurir';
+export type ApiDriverVerificationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ApiDriverProfile {
+  user_id: string;
+  vehicle_type: ApiDriverVehicleType;
+  vehicle_model: string;
+  plate_number: string;
+  city: string;
+  status: 'online' | 'offline' | 'sibuk';
+  rating: number;
+  rating_override: number | null;
+  total_trips: number;
+  verified_by_admin: boolean;
+  verification_status: ApiDriverVerificationStatus;
+  rejection_reason: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiRealDriver extends ApiDriverProfile {
+  full_name: string;
+  email: string;
+  phone: string | null;
+  is_active: boolean;
+}
+
+export interface ApiDriverApplicant extends ApiRealDriver {
+  documents: ApiDriverDocType[];
+}
 
 export interface ApiUser {
   id: string;
@@ -14,7 +52,19 @@ export interface ApiUser {
   phone: string | null;
   full_name: string;
   role: ApiUserRole;
+  admin_role?: ApiAdminSubRole | null;
   is_active: boolean;
+  created_at: string;
+}
+
+export interface ApiAdminMember {
+  id: string;
+  email: string;
+  full_name: string;
+  role: 'admin';
+  admin_role: ApiAdminSubRole;
+  is_active: boolean;
+  is_primary_super_admin: boolean;
   created_at: string;
 }
 
@@ -83,9 +133,10 @@ export function getAuthToken(): string | null {
 async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
-  timeoutMs = 6000
+  timeoutMs = 6000,
+  allowSameOrigin = false
 ): Promise<T> {
-  if (!RAW_BASE_URL) {
+  if (!RAW_BASE_URL && !allowSameOrigin) {
     throw new Error('VITE_API_URL belum dikonfigurasi.');
   }
 
@@ -106,6 +157,10 @@ async function apiRequest<T>(
       headers,
       signal: controller.signal,
     });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error('Server API backend tidak aktif atau tidak merespons JSON.');
+    }
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
@@ -113,6 +168,11 @@ async function apiRequest<T>(
       );
     }
     return payload as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Koneksi ke server backend timeout. Coba lagi.');
+    }
+    throw err;
   } finally {
     window.clearTimeout(timer);
   }
@@ -120,7 +180,7 @@ async function apiRequest<T>(
 
 export const kamojekApi = {
   checkHealth(): Promise<ApiHealthResponse> {
-    return apiRequest<ApiHealthResponse>('/api/health', { method: 'GET' }, 4000);
+    return apiRequest<ApiHealthResponse>('/api/health', { method: 'GET' }, 4000, true);
   },
 
   register(body: {
@@ -147,10 +207,183 @@ export const kamojekApi = {
     );
   },
 
+  adminLogin(email: string, password: string) {
+    return apiRequest<{ token: string; user: ApiAdminMember }>(
+      '/api/admin/login',
+      { method: 'POST', body: JSON.stringify({ email, password }) },
+      6000,
+      true
+    );
+  },
+
+  listAdminTeam() {
+    return apiRequest<{ admins: ApiAdminMember[] }>(
+      '/api/admin/team',
+      { method: 'GET' },
+      6000,
+      true
+    );
+  },
+
+  createAdminMember(body: {
+    fullName: string;
+    email: string;
+    password: string;
+    adminRole: ApiAdminSubRole;
+  }) {
+    return apiRequest<{ admin: ApiAdminMember }>(
+      '/api/admin/team',
+      { method: 'POST', body: JSON.stringify(body) },
+      6000,
+      true
+    );
+  },
+
+  updateAdminMember(
+    id: string,
+    body: { adminRole?: ApiAdminSubRole; isActive?: boolean }
+  ) {
+    return apiRequest<{ admin: ApiAdminMember }>(
+      `/api/admin/team/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+      6000,
+      true
+    );
+  },
+
+  deleteAdminMember(id: string) {
+    return apiRequest<{ ok: boolean }>(
+      `/api/admin/team/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      6000,
+      true
+    );
+  },
+
+  driverRegister(body: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    vehicleType: ApiDriverVehicleType;
+    vehicleModel: string;
+    plateNumber: string;
+    city: string;
+    documents: Record<ApiDriverDocType, { dataUrl: string; fileName?: string }>;
+  }) {
+    return apiRequest<{
+      pendingVerification: boolean;
+      message: string;
+      applicant: ApiDriverApplicant;
+    }>(
+      '/api/driver/register',
+      { method: 'POST', body: JSON.stringify(body) },
+      25000,
+      true
+    );
+  },
+
+  driverLogin(email: string, password: string) {
+    return apiRequest<{ token: string; user: ApiUser; driverProfile: ApiDriverProfile }>(
+      '/api/driver/login',
+      { method: 'POST', body: JSON.stringify({ email, password }) },
+      8000,
+      true
+    );
+  },
+
+  updateDriverStatus(status: 'online' | 'offline' | 'sibuk', city?: string) {
+    return apiRequest<{ driverProfile: ApiDriverProfile }>(
+      '/api/driver/status',
+      { method: 'PATCH', body: JSON.stringify({ status, city }) },
+      6000,
+      true
+    );
+  },
+
+  listAdminDriversReal(filter?: { city?: string; status?: 'online' | 'offline' | 'sibuk' }) {
+    const params = new URLSearchParams();
+    if (filter?.city) params.set('city', filter.city);
+    if (filter?.status) params.set('status', filter.status);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ drivers: ApiRealDriver[] }>(
+      `/api/admin/drivers${qs}`,
+      { method: 'GET' },
+      8000,
+      true
+    );
+  },
+
+  listAdminDriverApplicants(status: 'pending' | 'rejected' | 'all' = 'all') {
+    return apiRequest<{ applicants: ApiDriverApplicant[] }>(
+      `/api/admin/driver-applicants?status=${encodeURIComponent(status)}`,
+      { method: 'GET' },
+      8000,
+      true
+    );
+  },
+
+  verifyAdminDriver(userId: string, decision: 'approved' | 'rejected', reason?: string) {
+    return apiRequest<{ driver: ApiRealDriver }>(
+      `/api/admin/drivers/${encodeURIComponent(userId)}/verify`,
+      { method: 'PATCH', body: JSON.stringify({ decision, reason }) },
+      8000,
+      true
+    );
+  },
+
+  updateAdminDriverReal(
+    userId: string,
+    patch: {
+      status?: 'online' | 'offline' | 'sibuk';
+      city?: string;
+      vehicleModel?: string;
+      ratingOverride?: number | null;
+    }
+  ) {
+    return apiRequest<{ driverProfile: ApiDriverProfile }>(
+      `/api/admin/drivers/${encodeURIComponent(userId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      6000,
+      true
+    );
+  },
+
+  deleteAdminDriverReal(userId: string) {
+    return apiRequest<{ ok: boolean }>(
+      `/api/admin/drivers/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+      6000,
+      true
+    );
+  },
+
+  async fetchAdminDriverDocumentBlobUrl(
+    userId: string,
+    docType: ApiDriverDocType
+  ): Promise<string> {
+    const headers = new Headers();
+    if (inMemoryToken) {
+      headers.set('Authorization', `Bearer ${inMemoryToken}`);
+    }
+    const res = await fetch(
+      `${RAW_BASE_URL}/api/admin/drivers/${encodeURIComponent(userId)}/documents/${encodeURIComponent(docType)}`,
+      { method: 'GET', headers }
+    );
+    if (!res.ok) {
+      throw new Error(`Gagal memuat foto ${docType.toUpperCase()} (${res.status}).`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   me() {
-    return apiRequest<{ user: ApiUser; driverProfile: unknown }>('/api/auth/me', {
-      method: 'GET',
-    });
+    return apiRequest<{ user: ApiUser | ApiAdminMember; driverProfile: ApiDriverProfile | null }>(
+      '/api/auth/me',
+      { method: 'GET' },
+      6000,
+      true
+    );
   },
 
   getTariffs(region?: string) {

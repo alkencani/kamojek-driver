@@ -23,24 +23,35 @@ import { createRateLimiter } from './rateLimit.ts';
 import { DataRepository } from './repositories/types.ts';
 import { OrderEventHub } from './sse.ts';
 import {
+  DriverDocType,
   OrderStatus,
+  PRIMARY_SUPER_ADMIN_EMAIL,
   ProductType,
   ServiceType,
   TariffServiceType,
+  toPublicAdminUser,
   toPublicUser,
 } from './types.ts';
 import {
   adminDriverUpdateSchema,
   chatMessageSchema,
+  createAdminSchema,
   createOrderSchema,
+  DRIVER_DOC_LABELS,
+  DRIVER_DOC_TYPES,
+  driverDocTypeSchema,
+  driverRegisterSchema,
   driverStatusSchema,
   loginSchema,
+  parseValidatedDriverImage,
   registerSchema,
+  updateAdminSchema,
   updateOrderStatusSchema,
   upsertProductSchema,
   upsertPromoSchema,
   upsertTariffSchema,
   uuidSchema,
+  verifyDriverSchema,
 } from './validation.ts';
 
 function asyncHandler(
@@ -136,7 +147,15 @@ export function createApp({
     })
   );
 
-  app.use(express.json({ limit: '256kb' }));
+  const defaultJsonParser = express.json({ limit: '256kb' });
+  const driverRegisterJsonParser = express.json({ limit: '14mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/driver/register') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   const authRateLimit = createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -159,6 +178,45 @@ export function createApp({
     if (auth.role === 'customer' && order.customer_id === auth.sub) return true;
     if (auth.role === 'driver' && order.driver_id === auth.sub) return true;
     return false;
+  };
+
+  const ensureActiveAdmin = async (req: Request, res: Response) => {
+    const actor = await repo.findUserById(req.auth!.sub);
+    if (!actor || actor.role !== 'admin' || !actor.is_active) {
+      res.status(403).json({ error: 'Akses admin tidak aktif.' });
+      return null;
+    }
+    return actor;
+  };
+
+  const checkApprovedDriver = async (userId: string) => {
+    const profile = await repo.getDriverProfile(userId);
+    if (!profile) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: 'Profil driver tidak ditemukan.',
+      };
+    }
+    if (profile.verification_status === 'pending') {
+      return {
+        ok: false as const,
+        status: 403,
+        error:
+          'Pendaftaran driver Anda masih menunggu verifikasi Admin. Anda baru dapat masuk setelah disetujui.',
+      };
+    }
+    if (profile.verification_status === 'rejected') {
+      const reasonSuffix = profile.rejection_reason
+        ? ` Alasan: ${profile.rejection_reason}`
+        : '';
+      return {
+        ok: false as const,
+        status: 403,
+        error: `Pendaftaran driver Anda ditolak oleh Admin.${reasonSuffix}`,
+      };
+    }
+    return { ok: true as const, profile };
   };
 
   // --- 1. HEALTH CHECK (/health & /api/health) ---
@@ -235,7 +293,150 @@ export function createApp({
     })
   );
 
-  // --- 3. AUTH ---
+  // --- 3. AUTH & DRIVER ONBOARDING ---
+  app.post(
+    '/api/driver/register',
+    driverRegisterJsonParser,
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = driverRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+
+      const data = parsed.data;
+      const existing = await repo.findUserByEmail(data.email);
+      if (existing) {
+        res.status(409).json({
+          error: 'Email sudah terdaftar. Gunakan email lain atau tunggu verifikasi Admin.',
+        });
+        return;
+      }
+
+      const parsedDocs: Array<{
+        docType: DriverDocType;
+        mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+        fileName: string;
+        imageData: Buffer;
+      }> = [];
+
+      for (const docType of DRIVER_DOC_TYPES) {
+        const rawDoc = data.documents[docType];
+        const label = DRIVER_DOC_LABELS[docType];
+        const check = parseValidatedDriverImage(rawDoc.dataUrl, label);
+        if ('error' in check) {
+          res.status(400).json({ error: check.error });
+          return;
+        }
+        parsedDocs.push({
+          docType,
+          mimeType: check.mimeType,
+          fileName: rawDoc.fileName || `${docType}.${check.mimeType === 'image/png' ? 'png' : check.mimeType === 'image/webp' ? 'webp' : 'jpg'}`,
+          imageData: check.buffer,
+        });
+      }
+
+      const passwordHash = await hashPassword(data.password);
+      try {
+        const { user, driverProfile } = await repo.createUser({
+          email: data.email,
+          phone: data.phone,
+          fullName: data.fullName,
+          passwordHash,
+          role: 'driver',
+          driverProfile: {
+            vehicleType: data.vehicleType,
+            vehicleModel: data.vehicleModel,
+            plateNumber: data.plateNumber,
+            city: data.city,
+            verificationStatus: 'pending',
+          },
+          driverDocuments: parsedDocs,
+        });
+
+        logInfo('Driver applicant registered (pending admin verification)', {
+          userId: user.id,
+          vehicleType: data.vehicleType,
+          city: data.city,
+        });
+
+        res.status(201).json({
+          pendingVerification: true,
+          message:
+            'Pendaftaran berhasil dikirim dan menunggu persetujuan Admin. Anda dapat login ke Mode Driver/Kurir setelah akun disetujui.',
+          applicant: {
+            user_id: user.id,
+            full_name: user.full_name,
+            email: user.email,
+            phone: user.phone,
+            vehicle_type: driverProfile?.vehicle_type || data.vehicleType,
+            vehicle_model: driverProfile?.vehicle_model || data.vehicleModel,
+            plate_number: driverProfile?.plate_number || data.plateNumber.toUpperCase(),
+            city: driverProfile?.city || data.city,
+            verification_status: 'pending',
+            documents: DRIVER_DOC_TYPES,
+            created_at: user.created_at,
+          },
+        });
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23505') {
+          res.status(409).json({
+            error: 'Email atau nomor plat kendaraan sudah terdaftar di sistem.',
+          });
+          return;
+        }
+        throw err;
+      }
+    })
+  );
+
+  app.post(
+    '/api/driver/login',
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+
+      const user = await repo.findUserByEmail(parsed.data.email);
+      if (!user || user.role !== 'driver') {
+        res.status(401).json({ error: 'Email atau kata sandi driver salah.' });
+        return;
+      }
+      if (!user.is_active) {
+        res.status(403).json({ error: 'Akun driver ini sedang dinonaktifkan oleh Admin.' });
+        return;
+      }
+
+      const valid = await verifyPassword(parsed.data.password, user.password_hash);
+      if (!valid) {
+        res.status(401).json({ error: 'Email atau kata sandi driver salah.' });
+        return;
+      }
+
+      const gate = await checkApprovedDriver(user.id);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
+
+      const token = signAuthToken(
+        { sub: user.id, role: 'driver', email: user.email },
+        config
+      );
+
+      res.json({
+        token,
+        user: toPublicUser(user),
+        driverProfile: gate.profile,
+      });
+    })
+  );
+
   app.post(
     '/api/auth/register',
     authRateLimit,
@@ -267,9 +468,23 @@ export function createApp({
                 vehicleModel: data.vehicleModel,
                 plateNumber: data.plateNumber,
                 city: data.city || 'Jakarta',
+                verificationStatus: 'pending',
               }
             : undefined,
       });
+
+      if (user.role === 'driver') {
+        logInfo('Driver registered pending approval', { userId: user.id });
+        res.status(201).json({
+          pendingVerification: true,
+          token: null,
+          user: toPublicUser(user),
+          driverProfile: driverProfile || null,
+          message:
+            'Pendaftaran driver menunggu persetujuan Admin sebelum dapat login.',
+        });
+        return;
+      }
 
       const token = signAuthToken(
         { sub: user.id, role: user.role, email: user.email },
@@ -280,7 +495,7 @@ export function createApp({
       res.status(201).json({
         token,
         user: toPublicUser(user),
-        driverProfile: driverProfile || null,
+        driverProfile: null,
       });
     })
   );
@@ -307,17 +522,64 @@ export function createApp({
         return;
       }
 
+      let driverProfile = null;
+      if (user.role === 'driver') {
+        const gate = await checkApprovedDriver(user.id);
+        if (!gate.ok) {
+          res.status(gate.status).json({ error: gate.error });
+          return;
+        }
+        driverProfile = gate.profile;
+      }
+
       const token = signAuthToken(
         { sub: user.id, role: user.role, email: user.email },
         config
       );
-      const driverProfile =
-        user.role === 'driver' ? await repo.getDriverProfile(user.id) : null;
 
       res.json({
         token,
         user: toPublicUser(user),
         driverProfile,
+      });
+    })
+  );
+
+  app.post(
+    '/api/admin/login',
+    authRateLimit,
+    asyncHandler(async (req, res) => {
+      const parsed = loginSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+
+      const user = await repo.findUserByEmail(parsed.data.email);
+      if (!user || user.role !== 'admin') {
+        res.status(401).json({ error: 'Email atau kata sandi admin salah.' });
+        return;
+      }
+
+      if (!user.is_active) {
+        res.status(403).json({ error: 'Akun admin ini sedang dinonaktifkan.' });
+        return;
+      }
+
+      const valid = await verifyPassword(parsed.data.password, user.password_hash);
+      if (!valid) {
+        res.status(401).json({ error: 'Email atau kata sandi admin salah.' });
+        return;
+      }
+
+      const token = signAuthToken(
+        { sub: user.id, role: 'admin', email: user.email },
+        config
+      );
+
+      res.json({
+        token,
+        user: toPublicAdminUser(user),
       });
     })
   );
@@ -333,7 +595,10 @@ export function createApp({
       }
       const driverProfile =
         user.role === 'driver' ? await repo.getDriverProfile(user.id) : null;
-      res.json({ user: toPublicUser(user), driverProfile });
+      res.json({
+        user: user.role === 'admin' ? toPublicAdminUser(user) : toPublicUser(user),
+        driverProfile,
+      });
     })
   );
 
@@ -712,18 +977,18 @@ export function createApp({
     })
   );
 
-  // --- 6. DRIVER ROUTES (role === 'driver') ---
+  // --- 6. DRIVER ROUTES (role === 'driver' & approved) ---
   app.get(
     '/api/driver/profile',
     authMiddleware,
     requireRole('driver'),
     asyncHandler(async (req, res) => {
-      const profile = await repo.getDriverProfile(req.auth!.sub);
-      if (!profile) {
-        res.status(404).json({ error: 'Profil driver tidak ditemukan.' });
+      const gate = await checkApprovedDriver(req.auth!.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
         return;
       }
-      res.json({ driverProfile: profile });
+      res.json({ driverProfile: gate.profile });
     })
   );
 
@@ -732,6 +997,11 @@ export function createApp({
     authMiddleware,
     requireRole('driver'),
     asyncHandler(async (req, res) => {
+      const gate = await checkApprovedDriver(req.auth!.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
       const parsed = driverStatusSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: formatZodError(parsed.error) });
@@ -751,11 +1021,12 @@ export function createApp({
     authMiddleware,
     requireRole('driver'),
     asyncHandler(async (req, res) => {
-      const profile = await repo.getDriverProfile(req.auth!.sub);
-      if (!profile) {
-        res.status(404).json({ error: 'Profil driver tidak ditemukan.' });
+      const gate = await checkApprovedDriver(req.auth!.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
         return;
       }
+      const profile = gate.profile;
       if (profile.status !== 'online') {
         res.json({
           orders: [],
@@ -773,6 +1044,11 @@ export function createApp({
     authMiddleware,
     requireRole('driver'),
     asyncHandler(async (req, res) => {
+      const gate = await checkApprovedDriver(req.auth!.sub);
+      if (!gate.ok) {
+        res.status(gate.status).json({ error: gate.error });
+        return;
+      }
       const idCheck = uuidSchema.safeParse(req.params.id);
       if (!idCheck.success) {
         res.status(400).json({ error: 'ID order tidak valid.' });
@@ -842,6 +1118,8 @@ export function createApp({
     authMiddleware,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
       const city = typeof req.query.city === 'string' ? req.query.city : undefined;
       const status =
         req.query.status === 'online' ||
@@ -849,8 +1127,100 @@ export function createApp({
         req.query.status === 'sibuk'
           ? req.query.status
           : undefined;
-      const drivers = await repo.listDrivers({ city, status });
+      const drivers = await repo.listDrivers({
+        city,
+        status,
+        verificationStatus: 'approved',
+      });
       res.json({ drivers });
+    })
+  );
+
+  app.get(
+    '/api/admin/driver-applicants',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const rawStatus =
+        req.query.status === 'pending' || req.query.status === 'rejected'
+          ? req.query.status
+          : 'all';
+      const applicants = await repo.listDriverApplicants(rawStatus);
+      res.json({ applicants });
+    })
+  );
+
+  app.get(
+    '/api/admin/drivers/:userId/documents/:docType',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: 'ID pendaftar tidak valid.' });
+        return;
+      }
+      const docCheck = driverDocTypeSchema.safeParse(req.params.docType);
+      if (!docCheck.success) {
+        res.status(400).json({ error: 'Jenis dokumen tidak valid.' });
+        return;
+      }
+      const doc = await repo.getDriverDocument(idCheck.data, docCheck.data);
+      if (!doc) {
+        res.status(404).json({ error: 'Dokumen foto tidak ditemukan.' });
+        return;
+      }
+      const ext =
+        doc.mime_type === 'image/png'
+          ? 'png'
+          : doc.mime_type === 'image/webp'
+            ? 'webp'
+            : 'jpg';
+      res.setHeader('Content-Type', doc.mime_type);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Disposition', `inline; filename="${doc.doc_type}.${ext}"`);
+      res.send(doc.image_data);
+    })
+  );
+
+  app.patch(
+    '/api/admin/drivers/:userId/verify',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: 'ID pendaftar tidak valid.' });
+        return;
+      }
+      const parsed = verifyDriverSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+      const driver = await repo.verifyDriver(
+        idCheck.data,
+        parsed.data.decision,
+        actor.id,
+        parsed.data.reason
+      );
+      if (!driver) {
+        res.status(404).json({ error: 'Pendaftar driver tidak ditemukan.' });
+        return;
+      }
+      logInfo('Admin verified driver applicant', {
+        adminId: actor.id,
+        driverId: idCheck.data,
+        decision: parsed.data.decision,
+      });
+      res.json({ driver });
     })
   );
 
@@ -859,6 +1229,8 @@ export function createApp({
     authMiddleware,
     requireRole('admin'),
     asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
       const idCheck = uuidSchema.safeParse(req.params.userId);
       if (!idCheck.success) {
         res.status(400).json({ error: 'ID driver tidak valid.' });
@@ -875,6 +1247,28 @@ export function createApp({
         return;
       }
       res.json({ driverProfile: driver });
+    })
+  );
+
+  app.delete(
+    '/api/admin/drivers/:userId',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await ensureActiveAdmin(req, res);
+      if (!actor) return;
+      const idCheck = uuidSchema.safeParse(req.params.userId);
+      if (!idCheck.success) {
+        res.status(400).json({ error: 'ID driver tidak valid.' });
+        return;
+      }
+      const deleted = await repo.deleteDriver(idCheck.data);
+      if (!deleted) {
+        res.status(404).json({ error: 'Driver tidak ditemukan.' });
+        return;
+      }
+      logInfo('Admin deleted driver', { adminId: actor.id, driverId: idCheck.data });
+      res.json({ ok: true });
     })
   );
 
@@ -1035,6 +1429,160 @@ export function createApp({
       }
       const tariff = await repo.upsertTariff(parsed.data);
       res.json({ tariff });
+    })
+  );
+
+  // --- TIM ADMIN NYATA (Database-backed admin management) ---
+  app.get(
+    '/api/admin/team',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth!.sub);
+      if (!actor || actor.role !== 'admin' || !actor.is_active) {
+        res.status(403).json({ error: 'Akses admin tidak aktif.' });
+        return;
+      }
+      const admins = await repo.listAdmins();
+      res.json({ admins: admins.map(toPublicAdminUser) });
+    })
+  );
+
+  app.post(
+    '/api/admin/team',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth!.sub);
+      if (!actor || actor.role !== 'admin' || !actor.is_active) {
+        res.status(403).json({ error: 'Akses admin tidak aktif.' });
+        return;
+      }
+
+      const parsed = createAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+
+      const data = parsed.data;
+      const existing = await repo.findUserByEmail(data.email);
+      if (existing) {
+        res.status(409).json({
+          error: 'Email sudah terdaftar di sistem. Gunakan email admin lain yang unik.',
+        });
+        return;
+      }
+
+      const passwordHash = await hashPassword(data.password);
+      const { user } = await repo.createUser({
+        email: data.email,
+        fullName: data.fullName,
+        passwordHash,
+        role: 'admin',
+        adminRole: data.adminRole,
+      });
+
+      logInfo('Admin team member added', {
+        createdBy: actor.id,
+        newAdminId: user.id,
+        adminRole: user.admin_role,
+      });
+
+      res.status(201).json({ admin: toPublicAdminUser(user) });
+    })
+  );
+
+  app.patch(
+    '/api/admin/team/:id',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth!.sub);
+      if (!actor || actor.role !== 'admin' || !actor.is_active) {
+        res.status(403).json({ error: 'Akses admin tidak aktif.' });
+        return;
+      }
+
+      const idCheck = uuidSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ error: 'ID admin tidak valid.' });
+        return;
+      }
+
+      const parsed = updateAdminSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: formatZodError(parsed.error) });
+        return;
+      }
+
+      const target = await repo.findUserById(idCheck.data);
+      if (!target || target.role !== 'admin') {
+        res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+        return;
+      }
+
+      if (target.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
+        res.status(403).json({
+          error: `Admin utama (${PRIMARY_SUPER_ADMIN_EMAIL}) tetap Super Admin dan tidak boleh diubah perannya atau dinonaktifkan.`,
+        });
+        return;
+      }
+
+      const updated = await repo.updateAdminMember(target.id, parsed.data);
+      if (!updated) {
+        res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+        return;
+      }
+      res.json({ admin: toPublicAdminUser(updated) });
+    })
+  );
+
+  app.delete(
+    '/api/admin/team/:id',
+    authMiddleware,
+    requireRole('admin'),
+    asyncHandler(async (req, res) => {
+      const actor = await repo.findUserById(req.auth!.sub);
+      if (!actor || actor.role !== 'admin' || !actor.is_active) {
+        res.status(403).json({ error: 'Akses admin tidak aktif.' });
+        return;
+      }
+
+      const idCheck = uuidSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ error: 'ID admin tidak valid.' });
+        return;
+      }
+
+      const target = await repo.findUserById(idCheck.data);
+      if (!target || target.role !== 'admin') {
+        res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+        return;
+      }
+
+      if (target.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
+        res.status(403).json({
+          error: `Admin utama (${PRIMARY_SUPER_ADMIN_EMAIL}) tidak dapat dihapus.`,
+        });
+        return;
+      }
+
+      if (target.id === actor.id) {
+        res.status(400).json({
+          error: 'Anda tidak dapat menghapus akun admin yang sedang dipakai login.',
+        });
+        return;
+      }
+
+      const deleted = await repo.deleteAdminMember(target.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+        return;
+      }
+
+      logInfo('Admin team member removed', { removedBy: actor.id, removedAdminId: target.id });
+      res.json({ ok: true });
     })
   );
 

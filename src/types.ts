@@ -396,13 +396,27 @@ export type AdminTab =
   | 'order'
   | 'driver'
   | 'rating'
-  | 'desain'
-  | 'jasa'
-  | 'ebook'
   | 'video'
   | 'jasa_video'
   | 'tarif'
-  | 'promo';
+  | 'promo'
+  | 'tim_admin';
+
+export type AdminSubRole =
+  | 'Super Admin'
+  | 'Admin Operasional'
+  | 'Admin Keuangan'
+  | 'Admin Support';
+
+export interface AdminTeamMember {
+  id: string;
+  email: string;
+  fullName: string;
+  adminRole: AdminSubRole;
+  isActive: boolean;
+  isPrimarySuperAdmin: boolean;
+  createdAt: string;
+}
 
 export type AdminUnifiedOrderStatus = 'baru' | 'diproses' | 'selesai' | 'dibatalkan';
 
@@ -440,6 +454,7 @@ export type AdminDriverStatus = 'online' | 'offline' | 'sibuk';
 export interface AdminDriver {
   id: string;
   name: string;
+  email?: string;
   vehicle: string;
   plate: string;
   rating: number;
@@ -447,7 +462,7 @@ export interface AdminDriver {
   city: string;
   phone: string;
   status: AdminDriverStatus;
-  isSample: true;
+  isSample?: boolean;
 }
 
 export interface AdminPromo {

@@ -1,6 +1,15 @@
 export type UserRole = 'customer' | 'driver' | 'admin';
-export type DriverVehicleType = 'motor' | 'mobil';
+export type AdminSubRole =
+  | 'Super Admin'
+  | 'Admin Operasional'
+  | 'Admin Keuangan'
+  | 'Admin Support';
+export const PRIMARY_SUPER_ADMIN_EMAIL = 'alkencanistore@gmail.com';
+export type DriverVehicleType = 'motor' | 'mobil' | 'kurir';
 export type DriverStatus = 'online' | 'offline' | 'sibuk';
+export type DriverVerificationStatus = 'pending' | 'approved' | 'rejected';
+export type DriverDocType = 'ktp' | 'sim' | 'stnk' | 'skck' | 'profil';
+export type AllowedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
 export type ServiceType =
   | 'motor'
   | 'mobil'
@@ -28,6 +37,7 @@ export interface UserRecord {
   full_name: string;
   password_hash: string;
   role: UserRole;
+  admin_role?: AdminSubRole | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -39,7 +49,19 @@ export interface PublicUser {
   phone: string | null;
   full_name: string;
   role: UserRole;
+  admin_role?: AdminSubRole | null;
   is_active: boolean;
+  created_at: string;
+}
+
+export interface PublicAdminUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: 'admin';
+  admin_role: AdminSubRole;
+  is_active: boolean;
+  is_primary_super_admin: boolean;
   created_at: string;
 }
 
@@ -51,11 +73,16 @@ export interface DriverProfileRecord {
   city: string;
   status: DriverStatus;
   rating: number;
+  rating_override: number | null;
   total_trips: number;
   last_lat: number | null;
   last_lng: number | null;
   location_updated_at: string | null;
   verified_by_admin: boolean;
+  verification_status: DriverVerificationStatus;
+  rejection_reason: string | null;
+  verified_at: string | null;
+  verified_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -65,6 +92,21 @@ export interface DriverWithUser extends DriverProfileRecord {
   email: string;
   phone: string | null;
   is_active: boolean;
+}
+
+export interface DriverApplicantWithDocs extends DriverWithUser {
+  documents: DriverDocType[];
+}
+
+export interface DriverDocumentRecord {
+  id: string;
+  user_id: string;
+  doc_type: DriverDocType;
+  mime_type: AllowedImageMime;
+  file_name: string;
+  size_bytes: number;
+  image_data: Buffer;
+  created_at: string;
 }
 
 export interface TariffRecord {
@@ -192,7 +234,22 @@ export function toPublicUser(u: UserRecord): PublicUser {
     phone: u.phone,
     full_name: u.full_name,
     role: u.role,
+    admin_role: u.role === 'admin' ? u.admin_role || 'Super Admin' : u.admin_role ?? null,
     is_active: u.is_active,
+    created_at: u.created_at,
+  };
+}
+
+export function toPublicAdminUser(u: UserRecord): PublicAdminUser {
+  const isPrimary = u.email.toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
+  return {
+    id: u.id,
+    email: u.email,
+    full_name: u.full_name,
+    role: 'admin',
+    admin_role: isPrimary ? 'Super Admin' : u.admin_role || 'Admin Operasional',
+    is_active: u.is_active,
+    is_primary_super_admin: isPrimary,
     created_at: u.created_at,
   };
 }

@@ -5,6 +5,7 @@ import { loadConfig, logError, logInfo } from './config.ts';
 import { MemoryRepository } from './repositories/memoryRepository.ts';
 import { PostgresRepository } from './repositories/postgresRepository.ts';
 import { DataRepository } from './repositories/types.ts';
+import { syncConfiguredEnvAdmins } from './seedAdmins.ts';
 
 async function start() {
   const config = loadConfig();
@@ -37,6 +38,8 @@ async function start() {
     storageMode = 'memory';
     databaseConfigured = false;
   }
+
+  await syncConfiguredEnvAdmins(repo);
 
   if (config.usingEphemeralJwtSecret) {
     logInfo('JWT_SECRET kosong — memakai secret sementara khusus sesi simulasi/dev.');

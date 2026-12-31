@@ -1,10 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   ClipboardList,
   Users,
-  Briefcase,
-  BookOpen,
   Film,
   Clapperboard,
   SlidersHorizontal,
@@ -18,8 +16,11 @@ import {
   Search,
   Info,
   RotateCcw,
-  ArrowLeft,
   ShieldAlert,
+  ShieldCheck,
+  Lock,
+  UserPlus,
+  RefreshCw,
   CheckCircle2,
   Sun,
   Moon,
@@ -31,23 +32,19 @@ import { AppTheme } from '../hooks/useTheme';
 import {
   ADMIN_ORDER_STATUS_META,
   ADMIN_SERVICE_LABELS,
-  getDriverDisplayedRating,
   getDriverReviewStats,
 } from '../data/admin';
 import { DEFAULT_INDONESIA_TARIFFS, VEHICLE_OPTIONS } from '../data/indonesia';
 import {
-  AdminDriver,
-  AdminDriverStatus,
   AdminOrderService,
   AdminPromo,
   AdminSeedOrder,
+  AdminSubRole,
   AdminTab,
+  AdminTeamMember,
   AdminUnifiedOrderStatus,
-  DesignItem,
   DesignOrder,
-  DesignServicePackage,
   DriverReview,
-  EbookItem,
   FoodOrder,
   RegionTariffTable,
   RideOrder,
@@ -57,20 +54,43 @@ import {
   VideoServicePackage,
 } from '../types';
 import { formatRupiah, formatShortDate } from '../utils/format';
-import { KamOjekLogo, ServiceLineIcon } from './Icons';
+import { KamOjekLogo } from './Icons';
 import {
   ConfirmDeleteModal,
-  DesignItemFormModal,
-  DriverFormModal,
-  EbookFormModal,
   PromoFormModal,
   ReviewFormModal,
-  ServiceFormModal,
   VideoItemFormModal,
   VideoServiceFormModal,
 } from './AdminModals';
+import { AdminDriversSection } from './AdminDriversSection';
 import { PromoPriceBlock, ServicePromoRange } from './PromoPrice';
-import { isBackendConfigured, kamojekApi, setAuthToken } from '../lib/api';
+import {
+  ApiAdminMember,
+  ApiDriverApplicant,
+  ApiRealDriver,
+  getAuthToken,
+  kamojekApi,
+  setAuthToken,
+} from '../lib/api';
+
+const ADMIN_ROLE_CHOICES: AdminSubRole[] = [
+  'Super Admin',
+  'Admin Operasional',
+  'Admin Keuangan',
+  'Admin Support',
+];
+
+function mapApiAdminMember(a: ApiAdminMember): AdminTeamMember {
+  return {
+    id: a.id,
+    email: a.email,
+    fullName: a.full_name,
+    adminRole: a.admin_role,
+    isActive: a.is_active,
+    isPrimarySuperAdmin: a.is_primary_super_admin,
+    createdAt: a.created_at,
+  };
+}
 
 interface AdminDashboardProps {
   adminLoggedIn: boolean;
@@ -79,7 +99,6 @@ interface AdminDashboardProps {
   onToggleTheme?: () => void;
   onAdminLogin: (name: string) => void;
   onAdminLogout: () => void;
-  onExitToApp: () => void;
 
   // Live user orders (read + status update)
   rideOrders: RideOrder[];
@@ -93,20 +112,8 @@ interface AdminDashboardProps {
   seedOrders: AdminSeedOrder[];
   onUpdateSeedOrderStatus: (id: string, status: AdminUnifiedOrderStatus) => void;
 
-  drivers: AdminDriver[];
-  onDriversChange: (next: AdminDriver[]) => void;
-
   reviews: DriverReview[];
   onReviewsChange: (next: DriverReview[]) => void;
-
-  designCatalog: DesignItem[];
-  onDesignCatalogChange: (next: DesignItem[]) => void;
-
-  designServices: DesignServicePackage[];
-  onDesignServicesChange: (next: DesignServicePackage[]) => void;
-
-  ebookCatalog: EbookItem[];
-  onEbookCatalogChange: (next: EbookItem[]) => void;
 
   videoCatalog: VideoItem[];
   onVideoCatalogChange: (next: VideoItem[]) => void;
@@ -149,13 +156,11 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'order', label: 'Order', icon: <ClipboardList className="w-4 h-4" /> },
   { id: 'driver', label: 'Driver', icon: <Users className="w-4 h-4" /> },
   { id: 'rating', label: 'Rating & Ulasan', icon: <Star className="w-4 h-4" /> },
-  { id: 'desain', label: 'Produk Desain', icon: <ServiceLineIcon service="desain" size={16} strokeWidth={1.9} accent={false} /> },
-  { id: 'jasa', label: 'Jasa Desain', icon: <Briefcase className="w-4 h-4" /> },
-  { id: 'ebook', label: 'Ebook', icon: <BookOpen className="w-4 h-4" /> },
   { id: 'video', label: 'Produk Video', icon: <Film className="w-4 h-4" /> },
   { id: 'jasa_video', label: 'Jasa Video', icon: <Clapperboard className="w-4 h-4" /> },
   { id: 'tarif', label: 'Harga/Tarif', icon: <SlidersHorizontal className="w-4 h-4" /> },
   { id: 'promo', label: 'Promo', icon: <Tag className="w-4 h-4" /> },
+  { id: 'tim_admin', label: 'Tim Admin', icon: <ShieldCheck className="w-4 h-4" /> },
 ];
 
 function mapRideStatus(status: RideOrder['status']): AdminUnifiedOrderStatus {
@@ -184,7 +189,6 @@ export function AdminDashboard({
   adminName,
   onAdminLogin,
   onAdminLogout,
-  onExitToApp,
   rideOrders,
   foodOrders,
   designOrders,
@@ -193,16 +197,8 @@ export function AdminDashboard({
   onUpdateDesignOrderStatus,
   seedOrders,
   onUpdateSeedOrderStatus,
-  drivers,
-  onDriversChange,
   reviews,
   onReviewsChange,
-  designCatalog,
-  onDesignCatalogChange,
-  designServices,
-  onDesignServicesChange,
-  ebookCatalog,
-  onEbookCatalogChange,
   videoCatalog,
   onVideoCatalogChange,
   videoServices,
@@ -217,12 +213,12 @@ export function AdminDashboard({
   theme = 'dark',
   onToggleTheme,
 }: AdminDashboardProps) {
-  const backendEnabled = isBackendConfigured();
-  const [loginName, setLoginName] = useState(adminName || 'Admin KamOj');
-  const [loginEmail, setLoginEmail] = useState(backendEnabled ? '' : 'admin@kamojek.contoh');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggedInAdminEmail, setLoggedInAdminEmail] = useState<string>('');
 
   const [tab, setTab] = useState<AdminTab>('ringkasan');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -234,12 +230,11 @@ export function AdminDashboard({
   const [orderStatusFilter, setOrderStatusFilter] = useState<'semua' | AdminUnifiedOrderStatus>('semua');
   const [selectedOrder, setSelectedOrder] = useState<UnifiedOrderRow | null>(null);
 
-  // Driver filters & modal
-  const [driverSearch, setDriverSearch] = useState('');
-  const [driverCityFilter, setDriverCityFilter] = useState('semua');
-  const [driverStatusFilter, setDriverStatusFilter] = useState<'semua' | AdminDriverStatus>('semua');
-  const [editingDriver, setEditingDriver] = useState<AdminDriver | null>(null);
-  const [driverModalOpen, setDriverModalOpen] = useState(false);
+  // Real Backend Drivers & Applicants state
+  const [realDrivers, setRealDrivers] = useState<ApiRealDriver[]>([]);
+  const [driverApplicants, setDriverApplicants] = useState<ApiDriverApplicant[]>([]);
+  const [driversLoading, setDriversLoading] = useState(false);
+  const [driversLoadError, setDriversLoadError] = useState<string | null>(null);
 
   // Rating & review moderation state
   const [reviewSearch, setReviewSearch] = useState('');
@@ -248,19 +243,26 @@ export function AdminDashboard({
   const [editingReview, setEditingReview] = useState<DriverReview | null>(null);
   const [overrideDrafts, setOverrideDrafts] = useState<Record<string, string>>({});
 
-  // Catalog modals
-  const [editingDesign, setEditingDesign] = useState<DesignItem | null>(null);
-  const [designModalOpen, setDesignModalOpen] = useState(false);
-  const [editingService, setEditingService] = useState<DesignServicePackage | null>(null);
-  const [serviceModalOpen, setServiceModalOpen] = useState(false);
-  const [editingEbook, setEditingEbook] = useState<EbookItem | null>(null);
-  const [ebookModalOpen, setEbookModalOpen] = useState(false);
+  // Catalog modals (Video, Jasa Video, Promo)
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [editingVideoService, setEditingVideoService] = useState<VideoServicePackage | null>(null);
   const [videoServiceModalOpen, setVideoServiceModalOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<AdminPromo | null>(null);
   const [promoModalOpen, setPromoModalOpen] = useState(false);
+
+  // Real Tim Admin state (database-backed)
+  const [adminTeam, setAdminTeam] = useState<AdminTeamMember[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [teamLoadError, setTeamLoadError] = useState<string | null>(null);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [showNewAdminPassword, setShowNewAdminPassword] = useState(false);
+  const [newAdminRole, setNewAdminRole] = useState<AdminSubRole>('Admin Operasional');
+  const [teamSubmitBusy, setTeamSubmitBusy] = useState(false);
+  const [teamFormError, setTeamFormError] = useState<string | null>(null);
+  const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
 
   // Tariff editor state
   const [draftTariffs, setDraftTariffs] = useState<RegionTariffTable>(defaultTariffs);
@@ -366,25 +368,6 @@ export function AdminDashboard({
     });
   }, [unifiedOrders, orderSearch, orderServiceFilter, orderStatusFilter]);
 
-  const driverCities = useMemo(() => {
-    const set = new Set(drivers.map((d) => d.city));
-    return ['semua', ...Array.from(set).sort()];
-  }, [drivers]);
-
-  const filteredDrivers = useMemo(() => {
-    const q = driverSearch.trim().toLowerCase();
-    return drivers.filter((d) => {
-      if (driverCityFilter !== 'semua' && d.city !== driverCityFilter) return false;
-      if (driverStatusFilter !== 'semua' && d.status !== driverStatusFilter) return false;
-      if (!q) return true;
-      return (
-        d.name.toLowerCase().includes(q) ||
-        d.plate.toLowerCase().includes(q) ||
-        d.vehicle.toLowerCase().includes(q)
-      );
-    });
-  }, [drivers, driverSearch, driverCityFilter, driverStatusFilter]);
-
   const filteredReviews = useMemo(() => {
     const q = reviewSearch.trim().toLowerCase();
     return [...reviews]
@@ -407,8 +390,8 @@ export function AdminDashboard({
   const ratingMetrics = useMemo(() => {
     const visibleCount = reviews.filter((r) => !r.hidden).length;
     const hiddenCount = reviews.filter((r) => r.hidden).length;
-    const overrideCount = drivers.filter(
-      (d) => typeof d.ratingOverride === 'number' && !Number.isNaN(d.ratingOverride)
+    const overrideCount = realDrivers.filter(
+      (d) => typeof d.rating_override === 'number' && !Number.isNaN(d.rating_override)
     ).length;
     return {
       total: reviews.length,
@@ -416,21 +399,18 @@ export function AdminDashboard({
       hiddenCount,
       overrideCount,
     };
-  }, [reviews, drivers]);
+  }, [reviews, realDrivers]);
 
-  // Dashboard metrics (simulation)
+  // Dashboard metrics
   const metrics = useMemo(() => {
     const activeOrders = unifiedOrders.filter(
       (o) => o.status === 'baru' || o.status === 'diproses'
     ).length;
-    const onlineDrivers = drivers.filter((d) => d.status === 'online').length;
+    const onlineDrivers = realDrivers.filter((d) => d.status === 'online').length;
     const simulatedRevenue = unifiedOrders
       .filter((o) => o.status !== 'dibatalkan')
       .reduce((sum, o) => sum + o.numericAmount, 0);
-    const activeProducts =
-      designCatalog.filter((d) => d.active !== false).length +
-      ebookCatalog.filter((e) => e.active !== false).length +
-      videoCatalog.filter((v) => v.active !== false).length;
+    const activeProducts = videoCatalog.filter((v) => v.active !== false).length;
     const activePromos = promos.filter((p) => p.active).length;
 
     return {
@@ -441,7 +421,58 @@ export function AdminDashboard({
       activeProducts,
       activePromos,
     };
-  }, [unifiedOrders, drivers, designCatalog, ebookCatalog, videoCatalog, promos]);
+  }, [unifiedOrders, realDrivers, videoCatalog, promos]);
+
+  const loadRealDriversAndApplicants = useCallback(async () => {
+    if (!getAuthToken()) return;
+    setDriversLoading(true);
+    setDriversLoadError(null);
+    try {
+      const [drvRes, appRes] = await Promise.all([
+        kamojekApi.listAdminDriversReal(),
+        kamojekApi.listAdminDriverApplicants('all'),
+      ]);
+      setRealDrivers(drvRes.drivers);
+      setDriverApplicants(appRes.applicants);
+    } catch (err) {
+      setDriversLoadError(
+        err instanceof Error ? err.message : 'Gagal memuat data driver & pendaftar dari backend.'
+      );
+    } finally {
+      setDriversLoading(false);
+    }
+  }, []);
+
+  const loadAdminTeam = useCallback(async () => {
+    if (!getAuthToken()) return;
+    setTeamLoading(true);
+    setTeamLoadError(null);
+    try {
+      const res = await kamojekApi.listAdminTeam();
+      setAdminTeam(res.admins.map(mapApiAdminMember));
+    } catch (err) {
+      setTeamLoadError(
+        err instanceof Error ? err.message : 'Gagal memuat daftar Tim Admin dari server.'
+      );
+    } finally {
+      setTeamLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (adminLoggedIn && tab === 'tim_admin') {
+      loadAdminTeam();
+    }
+  }, [adminLoggedIn, tab, loadAdminTeam]);
+
+  useEffect(() => {
+    if (
+      adminLoggedIn &&
+      (tab === 'driver' || tab === 'ringkasan' || tab === 'rating')
+    ) {
+      loadRealDriversAndApplicants();
+    }
+  }, [adminLoggedIn, tab, loadRealDriversAndApplicants]);
 
   const handleChangeOrderStatus = (row: UnifiedOrderRow, nextStatus: AdminUnifiedOrderStatus) => {
     if (row.source === 'seed') {
@@ -472,191 +503,233 @@ export function AdminDashboard({
   const handleBackendAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    const trimmedEmail = loginEmail.trim();
+    const trimmedEmail = loginEmail.trim().toLowerCase();
     if (!trimmedEmail || !loginPassword) {
-      setLoginError('Masukkan email dan password admin.');
+      setLoginError('Masukkan email admin dan kata sandi.');
       return;
     }
     setLoginBusy(true);
     try {
-      const res = await kamojekApi.login(trimmedEmail, loginPassword);
+      const res = await kamojekApi.adminLogin(trimmedEmail, loginPassword);
       if (res.user.role !== 'admin') {
         setAuthToken(null);
-        setLoginError('Akses ditolak: akun ini tidak memiliki role admin.');
+        setLoginError('Akses ditolak: akun ini tidak memiliki peran admin.');
         return;
       }
       setAuthToken(res.token);
+      setLoggedInAdminEmail(res.user.email.toLowerCase());
       setLoginPassword('');
       onAdminLogin(res.user.full_name || res.user.email || 'Admin KamOjek');
     } catch (err) {
       setAuthToken(null);
       setLoginError(
-        err instanceof Error ? err.message : 'Login gagal. Periksa koneksi backend dan kredensial.'
+        err instanceof Error ? err.message : 'Login gagal. Periksa email, kata sandi, dan koneksi server.'
       );
     } finally {
       setLoginBusy(false);
     }
   };
 
-  // SEPARATE ADMIN LOGIN SCREEN (backend role-checked when configured, otherwise explicit simulation)
-  if (!adminLoggedIn) {
+  const handleAdminLogoutClick = () => {
+    setAuthToken(null);
+    setLoggedInAdminEmail('');
+    setLoginPassword('');
+    setShowLoginPassword(false);
+    setLoginError(null);
+    setRealDrivers([]);
+    setDriverApplicants([]);
+    setAdminTeam([]);
+    setTab('ringkasan');
+    setMobileNavOpen(false);
+    setNotice(null);
+    onAdminLogout();
+  };
+
+  const handleCreateAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTeamFormError(null);
+
+    const trimmedName = newAdminName.trim();
+    const trimmedEmail = newAdminEmail.trim().toLowerCase();
+
+    if (trimmedName.length < 2) {
+      setTeamFormError('Nama admin minimal 2 karakter.');
+      return;
+    }
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setTeamFormError('Masukkan format email admin yang valid.');
+      return;
+    }
+    if (adminTeam.some((m) => m.email.toLowerCase() === trimmedEmail)) {
+      setTeamFormError('Email sudah terdaftar di Tim Admin. Gunakan email lain yang unik.');
+      return;
+    }
+    if (newAdminPassword.length < 8) {
+      setTeamFormError('Kata sandi admin wajib minimal 8 karakter.');
+      return;
+    }
+
+    setTeamSubmitBusy(true);
+    try {
+      const res = await kamojekApi.createAdminMember({
+        fullName: trimmedName,
+        email: trimmedEmail,
+        password: newAdminPassword,
+        adminRole: newAdminRole,
+      });
+      const created = mapApiAdminMember(res.admin);
+      setAdminTeam((prev) => [...prev, created]);
+      setNewAdminName('');
+      setNewAdminEmail('');
+      setNewAdminPassword('');
+      setNewAdminRole('Admin Operasional');
+      flashNotice(`Admin baru ${created.fullName} (${created.adminRole}) berhasil ditambahkan.`);
+    } catch (err) {
+      setTeamFormError(
+        err instanceof Error ? err.message : 'Gagal menambahkan admin baru.'
+      );
+    } finally {
+      setTeamSubmitBusy(false);
+    }
+  };
+
+  const handleUpdateAdminRole = async (member: AdminTeamMember, nextRole: AdminSubRole) => {
+    if (member.isPrimarySuperAdmin) {
+      flashNotice('Admin utama (alkencanistore@gmail.com) tetap Super Admin.');
+      return;
+    }
+    setTeamActionBusyId(member.id);
+    setTeamLoadError(null);
+    try {
+      const res = await kamojekApi.updateAdminMember(member.id, { adminRole: nextRole });
+      const updated = mapApiAdminMember(res.admin);
+      setAdminTeam((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      flashNotice(`Peran ${updated.fullName} diperbarui menjadi ${updated.adminRole}.`);
+    } catch (err) {
+      setTeamLoadError(
+        err instanceof Error ? err.message : 'Gagal mengubah peran admin.'
+      );
+    } finally {
+      setTeamActionBusyId(null);
+    }
+  };
+
+  const handleDeleteAdminMember = async (member: AdminTeamMember) => {
+    setTeamActionBusyId(member.id);
+    setTeamLoadError(null);
+    try {
+      await kamojekApi.deleteAdminMember(member.id);
+      setAdminTeam((prev) => prev.filter((m) => m.id !== member.id));
+      setDeleteTarget(null);
+      flashNotice(`Admin ${member.fullName} (${member.email}) dihapus dari database.`);
+    } catch (err) {
+      setDeleteTarget(null);
+      setTeamLoadError(
+        err instanceof Error ? err.message : 'Gagal menghapus anggota admin.'
+      );
+    } finally {
+      setTeamActionBusyId(null);
+    }
+  };
+
+  // SEPARATE ADMIN LOGIN SCREEN (database-backed authentication against users table)
+  if (!adminLoggedIn || !getAuthToken()) {
     return (
       <div className="fixed inset-0 z-[1100] bg-[#111111] text-white flex flex-col items-center justify-center p-5 overflow-y-auto animate-fade-in">
         <div className="w-full max-w-[440px] space-y-5">
           <div className="flex items-center justify-between gap-2">
             <KamOjekLogo size="sm" />
-            <div className="flex items-center gap-2">
-              {onToggleTheme && (
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
-                  className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
-                >
-                  {theme === 'dark' ? (
-                    <Sun className="w-4 h-4 text-[#E51E2B]" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-[#E51E2B]" />
-                  )}
-                  <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
-                </button>
-              )}
+            {onToggleTheme && (
               <button
                 type="button"
-                onClick={onExitToApp}
-                className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] border border-white/10 text-xs font-bold text-white/85 flex items-center gap-1.5"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'Ubah ke tema terang' : 'Ubah ke tema gelap'}
+                className="min-h-[40px] px-3 rounded-xl bg-[#1F1F1F] hover:bg-[#2B2B2B] border border-white/10 text-xs font-bold text-white flex items-center gap-1.5"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Kembali</span>
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-[#E51E2B]" />
+                ) : (
+                  <Moon className="w-4 h-4 text-[#E51E2B]" />
+                )}
+                <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
               </button>
-            </div>
+            )}
           </div>
 
-          {backendEnabled ? (
-            <form
-              onSubmit={handleBackendAdminSubmit}
-              className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5"
-            >
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-[#FF6B74]">
-                  Panel Pengelola · Autentikasi Backend
-                </div>
-                <h1 className="text-2xl font-extrabold tracking-tight text-white">
-                  Login Admin KamOjek
-                </h1>
-                <p className="text-xs text-white/60 leading-relaxed">
-                  Hanya akun dengan peran <strong className="text-white">admin</strong> dari API backend yang diizinkan masuk. Token sesi disimpan sementara di memori.
-                </p>
+          <form
+            onSubmit={handleBackendAdminSubmit}
+            className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5"
+          >
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-[#FF6B74]">
+                Panel Pengelola · Autentikasi Database
               </div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                Login Admin KamOjek
+              </h1>
+              <p className="text-xs text-white/60 leading-relaxed">
+                Masuk dengan akun <strong className="text-white">admin</strong> yang terdaftar di database. Kata sandi diverifikasi langsung oleh server backend.
+              </p>
+            </div>
 
-              {loginError && (
-                <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/50 p-3.5 flex items-start gap-2.5 text-xs text-[#FCA5A5] leading-relaxed">
-                  <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
-                  <span>{loginError}</span>
-                </div>
-              )}
+            {loginError && (
+              <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/50 p-3.5 flex items-start gap-2.5 text-xs text-[#FCA5A5] leading-relaxed">
+                <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
+                <span>{loginError}</span>
+              </div>
+            )}
 
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
-                    Email admin
-                  </label>
-                  <input
-                    id="adm-login-email"
-                    type="email"
-                    autoComplete="username"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="admin@domain-anda.com"
-                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-login-password" className="block text-xs font-semibold text-white/75 mb-1">
-                    Password
-                  </label>
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
+                  Email admin
+                </label>
+                <input
+                  id="adm-login-email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="admin@kamoj.web.id"
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                />
+              </div>
+              <div>
+                <label htmlFor="adm-login-password" className="block text-xs font-semibold text-white/75 mb-1">
+                  Kata sandi admin
+                </label>
+                <div className="relative">
                   <input
                     id="adm-login-password"
-                    type="password"
+                    type={showLoginPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Masukkan password admin"
-                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                    placeholder="Masukkan kata sandi admin"
+                    className="w-full min-h-[46px] pl-4 pr-11 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword((v) => !v)}
+                    aria-label={showLoginPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-white/60 hover:text-white"
+                  >
+                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
-
-              <button
-                type="submit"
-                disabled={loginBusy}
-                className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] disabled:opacity-60 text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
-              >
-                {loginBusy ? 'Memverifikasi...' : 'Masuk ke Dashboard Admin'}
-              </button>
-            </form>
-          ) : (
-            <div className="rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-5">
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-[#FF6B74]">
-                  Panel Pengelola · Mode Simulasi
-                </div>
-                <h1 className="text-2xl font-extrabold tracking-tight text-white">
-                  Login Admin KamOjek
-                </h1>
-                <p className="text-xs text-white/60 leading-relaxed">
-                  Masuk ke dashboard lokal untuk mencoba pengelolaan order, driver, katalog Desain, Jasa, Ebook, tarif, dan promo.
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2A1719] border border-[#E51E2B]/40 p-3.5 flex items-start gap-2.5 text-xs text-white/85 leading-relaxed">
-                <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
-                <p>
-                  <strong className="text-white">Simulasi / Contoh — belum terhubung backend/auth nyata.</strong>{' '}
-                  Tidak ada verifikasi password di layar ini. Autentikasi admin nyata wajib menggunakan backend dan pengecekan role admin.
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="adm-login-name" className="block text-xs font-semibold text-white/75 mb-1">
-                    Nama admin (contoh)
-                  </label>
-                  <input
-                    id="adm-login-name"
-                    type="text"
-                    value={loginName}
-                    onChange={(e) => setLoginName(e.target.value)}
-                    placeholder="Admin KamOj"
-                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-login-email" className="block text-xs font-semibold text-white/75 mb-1">
-                    Email admin (contoh, tidak divalidasi server)
-                  </label>
-                  <input
-                    id="adm-login-email"
-                    type="email"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="admin@kamojek.contoh"
-                    className="w-full min-h-[46px] px-4 rounded-xl bg-[#262626] border border-white/[0.08] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onAdminLogin(loginName.trim() || 'Admin KamOj')}
-                className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
-              >
-                Masuk sebagai Admin (Simulasi)
-              </button>
             </div>
-          )}
+
+            <button
+              type="submit"
+              disabled={loginBusy}
+              className="w-full min-h-[52px] rounded-2xl bg-[#E51E2B] hover:bg-[#C81823] disabled:opacity-60 text-sm font-extrabold text-white transition-colors active:scale-[0.99]"
+            >
+              {loginBusy ? 'Memverifikasi...' : 'Masuk ke Dashboard Admin'}
+            </button>
+          </form>
         </div>
       </div>
     );
@@ -672,7 +745,7 @@ export function AdminDashboard({
           <div className="px-5 py-4 border-b border-white/[0.07]">
             <KamOjekLogo size="sm" />
             <div className="text-[11px] font-medium text-white/50 mt-2">
-              Admin Panel · Simulasi lokal
+              Admin Panel · KamOjek
             </div>
           </div>
 
@@ -704,15 +777,7 @@ export function AdminDashboard({
           </div>
           <button
             type="button"
-            onClick={onExitToApp}
-            className="w-full min-h-[42px] px-3 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white flex items-center justify-center gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Ke Aplikasi Pengguna</span>
-          </button>
-          <button
-            type="button"
-            onClick={onAdminLogout}
+            onClick={handleAdminLogoutClick}
             className="w-full min-h-[42px] px-3 rounded-xl bg-[#2F1A1C] hover:bg-[#3D2225] text-xs font-bold text-[#FCA5A5] flex items-center justify-center gap-2"
           >
             <LogOut className="w-4 h-4" />
@@ -766,14 +831,7 @@ export function AdminDashboard({
             <div className="p-4 border-t border-white/[0.08] space-y-2">
               <button
                 type="button"
-                onClick={onExitToApp}
-                className="w-full min-h-[44px] rounded-xl bg-[#242424] text-xs font-bold text-white"
-              >
-                Ke Aplikasi Pengguna
-              </button>
-              <button
-                type="button"
-                onClick={onAdminLogout}
+                onClick={handleAdminLogoutClick}
                 className="w-full min-h-[44px] rounded-xl bg-[#2F1A1C] text-xs font-bold text-[#FCA5A5]"
               >
                 Keluar Admin
@@ -822,15 +880,7 @@ export function AdminDashboard({
             )}
             <button
               type="button"
-              onClick={onExitToApp}
-              className="min-h-[38px] px-3 rounded-xl bg-[#242424] hover:bg-[#303030] text-xs font-bold text-white whitespace-nowrap hidden sm:flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Aplikasi</span>
-            </button>
-            <button
-              type="button"
-              onClick={onAdminLogout}
+              onClick={handleAdminLogoutClick}
               className="min-h-[38px] px-3 rounded-xl bg-[#2F1A1C] hover:bg-[#3D2225] text-xs font-bold text-[#FCA5A5] whitespace-nowrap flex items-center gap-1.5"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -868,19 +918,11 @@ export function AdminDashboard({
         {/* SCROLLABLE BODY */}
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
           <div className="max-w-6xl mx-auto space-y-5">
-            {/* GLOBAL SIMULATION / BACKEND NOTICE */}
+            {/* GLOBAL BACKEND SESSION NOTICE */}
             <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-3.5 flex items-start gap-2.5 text-xs text-white/70 leading-relaxed">
               <Info className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
               <p>
-                {backendEnabled ? (
-                  <>
-                    <strong className="text-white">Sesi Admin terverifikasi backend.</strong> Data tabel operasional di bawah masih memakai pratinjau lokal sampai endpoint sinkronisasi admin disambungkan penuh.
-                  </>
-                ) : (
-                  <>
-                    <strong className="text-white">Simulasi lokal (data contoh).</strong> Seluruh perubahan disimpan di browser (`localStorage`), belum terhubung database, pembayaran, atau backend nyata. Auth admin nyata wajib memakai server + role admin.
-                  </>
-                )}
+                <strong className="text-white">Sesi Admin terverifikasi dari database.</strong> Autentikasi admin dan pengelolaan akun pada tab <strong className="text-white">Tim Admin</strong> tersimpan langsung di database server dengan kata sandi terenkripsi.
               </p>
             </div>
 
@@ -891,9 +933,9 @@ export function AdminDashboard({
                   {[
                     { label: 'Total order (contoh)', value: String(metrics.totalOrders) },
                     { label: 'Order aktif', value: String(metrics.activeOrders) },
-                    { label: 'Driver online', value: `${metrics.onlineDrivers} / ${drivers.length}` },
+                    { label: 'Driver online (backend)', value: `${metrics.onlineDrivers} / ${realDrivers.length}` },
                     { label: 'Pendapatan simulasi', value: formatRupiah(metrics.simulatedRevenue) },
-                    { label: 'Produk, Ebook & Video', value: String(metrics.activeProducts) },
+                    { label: 'Produk Video aktif', value: String(metrics.activeProducts) },
                     { label: 'Promo aktif', value: String(metrics.activePromos) },
                   ].map((card) => (
                     <div
@@ -1060,150 +1102,16 @@ export function AdminDashboard({
               </div>
             )}
 
-            {/* 3. DRIVER */}
+            {/* 3. DRIVER (NYATA DARI BACKEND: VERIFIKASI PENDAFTAR & DAFTAR DRIVER) */}
             {tab === 'driver' && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
-                    <input
-                      value={driverSearch}
-                      onChange={(e) => setDriverSearch(e.target.value)}
-                      placeholder="Cari driver / plat..."
-                      className="min-h-[42px] px-3.5 rounded-xl bg-[#1F1F1F] border border-white/[0.08] text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
-                    />
-                    <select
-                      value={driverCityFilter}
-                      onChange={(e) => setDriverCityFilter(e.target.value)}
-                      className="min-h-[42px] px-3 rounded-xl bg-[#1F1F1F] border border-white/[0.08] text-xs text-white focus:outline-none"
-                    >
-                      {driverCities.map((c) => (
-                        <option key={c} value={c} className="bg-[#1A1A1A]">
-                          {c === 'semua' ? 'Semua kota' : c}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={driverStatusFilter}
-                      onChange={(e) => setDriverStatusFilter(e.target.value as 'semua' | AdminDriverStatus)}
-                      className="min-h-[42px] px-3 rounded-xl bg-[#1F1F1F] border border-white/[0.08] text-xs text-white focus:outline-none"
-                    >
-                      <option value="semua" className="bg-[#1A1A1A]">Semua status</option>
-                      <option value="online" className="bg-[#1A1A1A]">Online</option>
-                      <option value="sibuk" className="bg-[#1A1A1A]">Sibuk</option>
-                      <option value="offline" className="bg-[#1A1A1A]">Offline</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingDriver(null);
-                      setDriverModalOpen(true);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Tambah Driver</span>
-                  </button>
-                </div>
-
-                <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="text-white/50 border-b border-white/[0.06]">
-                        <tr>
-                          <th className="py-3 px-4 font-semibold">Nama</th>
-                          <th className="py-3 px-4 font-semibold">Kendaraan & Plat</th>
-                          <th className="py-3 px-4 font-semibold">Kota</th>
-                          <th className="py-3 px-4 font-semibold text-right">Rating</th>
-                          <th className="py-3 px-4 font-semibold">Status</th>
-                          <th className="py-3 px-4 font-semibold text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.05]">
-                        {filteredDrivers.map((d) => (
-                          <tr key={d.id} className="hover:bg-white/[0.03]">
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <div className="font-bold text-white">{d.name}</div>
-                              <div className="text-white/45 tabular-nums">{d.phone}</div>
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="text-white/90">{d.vehicle}</div>
-                              <div className="text-white/45 font-mono">{d.plate}</div>
-                            </td>
-                            <td className="py-3 px-4 text-white/80 whitespace-nowrap">{d.city}</td>
-                            <td className="py-3 px-4 text-right font-bold tabular-nums text-white">
-                              <div>{getDriverDisplayedRating(d, reviews).toFixed(2)}</div>
-                              {typeof d.ratingOverride === 'number' && (
-                                <div className="text-[10px] font-semibold text-[#F59E0B]">
-                                  Override
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <select
-                                value={d.status}
-                                onChange={(e) => {
-                                  const next = e.target.value as AdminDriverStatus;
-                                  onDriversChange(
-                                    drivers.map((item) =>
-                                      item.id === d.id ? { ...item, status: next } : item
-                                    )
-                                  );
-                                  flashNotice(`Status ${d.name} diubah ke ${next}.`);
-                                }}
-                                className={`min-h-[34px] px-2.5 rounded-lg bg-[#242424] border border-white/10 text-xs font-bold ${
-                                  d.status === 'online'
-                                    ? 'text-emerald-400'
-                                    : d.status === 'sibuk'
-                                      ? 'text-amber-300'
-                                      : 'text-white/50'
-                                }`}
-                              >
-                                <option value="online" className="bg-[#1A1A1A] text-white">Online</option>
-                                <option value="sibuk" className="bg-[#1A1A1A] text-white">Sibuk</option>
-                                <option value="offline" className="bg-[#1A1A1A] text-white">Offline</option>
-                              </select>
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  aria-label={`Edit ${d.name}`}
-                                  onClick={() => {
-                                    setEditingDriver(d);
-                                    setDriverModalOpen(true);
-                                  }}
-                                  className="w-8 h-8 rounded-lg bg-[#262626] hover:bg-[#343434] flex items-center justify-center text-white"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Hapus ${d.name}`}
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      title: 'Hapus driver?',
-                                      message: `Data contoh driver "${d.name}" akan dihapus dari penyimpanan lokal.`,
-                                      onConfirm: () => {
-                                        onDriversChange(drivers.filter((item) => item.id !== d.id));
-                                        setDeleteTarget(null);
-                                        flashNotice(`Driver ${d.name} dihapus.`);
-                                      },
-                                    })
-                                  }
-                                  className="w-8 h-8 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
+              <AdminDriversSection
+                realDrivers={realDrivers}
+                applicants={driverApplicants}
+                loading={driversLoading}
+                loadError={driversLoadError}
+                onRefresh={loadRealDriversAndApplicants}
+                onFlashNotice={flashNotice}
+              />
             )}
 
             {/* 3B. RATING & ULASAN DRIVER */}
@@ -1253,124 +1161,144 @@ export function AdminDashboard({
                   </div>
 
                   <div className="divide-y divide-white/[0.06]">
-                    {drivers.map((d) => {
-                      const stats = getDriverReviewStats(d.name, reviews);
-                      const displayed = getDriverDisplayedRating(d, reviews);
-                      const hasOverride =
-                        typeof d.ratingOverride === 'number' && !Number.isNaN(d.ratingOverride);
-                      const draftVal =
-                        overrideDrafts[d.id] ??
-                        (hasOverride ? Number(d.ratingOverride).toFixed(2) : displayed.toFixed(2));
+                    {realDrivers.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-white/60">
+                        Belum ada driver terdaftar di backend
+                      </div>
+                    ) : (
+                      realDrivers.map((d) => {
+                        const stats = getDriverReviewStats(d.full_name, reviews);
+                        const hasOverride =
+                          typeof d.rating_override === 'number' && !Number.isNaN(d.rating_override);
+                        const displayed = hasOverride
+                          ? Number(d.rating_override)
+                          : stats.average !== null
+                            ? Number(((d.rating + stats.average) / 2).toFixed(2))
+                            : d.rating;
+                        const draftVal =
+                          overrideDrafts[d.user_id] ??
+                          (hasOverride ? Number(d.rating_override).toFixed(2) : displayed.toFixed(2));
 
-                      return (
-                        <div
-                          key={d.id}
-                          className="py-3 first:pt-1 last:pb-1 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-white">{d.name}</span>
-                              <span className="text-[11px] text-white/50">
-                                {d.city} · {d.plate}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                  hasOverride
-                                    ? 'bg-[#F59E0B]/15 text-[#F59E0B]'
-                                    : 'bg-white/[0.06] text-white/70'
-                                }`}
-                              >
-                                {hasOverride ? 'Override Admin' : 'Otomatis'}
-                              </span>
+                        return (
+                          <div
+                            key={d.user_id}
+                            className="py-3 first:pt-1 last:pb-1 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-white">{d.full_name}</span>
+                                <span className="text-[11px] text-white/50">
+                                  {d.city} · {d.plate_number}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    hasOverride
+                                      ? 'bg-[#F59E0B]/15 text-[#F59E0B]'
+                                      : 'bg-white/[0.06] text-white/70'
+                                  }`}
+                                >
+                                  {hasOverride ? 'Override Admin' : 'Otomatis'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/60">
+                                <span className="inline-flex items-center gap-1 font-bold text-white tabular-nums">
+                                  <Star className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
+                                  Tampil: {displayed.toFixed(2)}
+                                </span>
+                                <span className="tabular-nums">
+                                  Basis backend: {Number(d.rating).toFixed(2)}
+                                </span>
+                                <span className="tabular-nums">
+                                  {stats.count > 0 && stats.average !== null
+                                    ? `Rata-rata ulasan tampil: ${stats.average.toFixed(2)} (${stats.count} ulasan)`
+                                    : 'Belum ada ulasan tampil'}
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/60">
-                              <span className="inline-flex items-center gap-1 font-bold text-white tabular-nums">
-                                <Star className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
-                                Tampil: {displayed.toFixed(2)}
-                              </span>
-                              <span className="tabular-nums">
-                                Basis contoh: {d.rating.toFixed(2)}
-                              </span>
-                              <span className="tabular-nums">
-                                {stats.count > 0 && stats.average !== null
-                                  ? `Rata-rata ulasan tampil: ${stats.average.toFixed(2)} (${stats.count} ulasan)`
-                                  : 'Belum ada ulasan tampil'}
-                              </span>
-                            </div>
-                          </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <label className="flex items-center gap-1.5 text-[11px] text-white/60">
-                              <span>Rating:</span>
-                              <input
-                                type="number"
-                                min="1"
-                                max="5"
-                                step="0.05"
-                                value={draftVal}
-                                onChange={(e) =>
-                                  setOverrideDrafts((prev) => ({
-                                    ...prev,
-                                    [d.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-20 min-h-[36px] px-2.5 rounded-lg bg-[#242424] border border-white/10 text-xs font-bold text-white text-right tabular-nums focus:outline-none focus:border-[#E51E2B]"
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const parsed = parseFloat(draftVal.replace(',', '.'));
-                                if (Number.isNaN(parsed)) {
-                                  flashNotice('Masukkan angka rating valid antara 1.00 dan 5.00.');
-                                  return;
-                                }
-                                const clamped = Math.round(Math.min(5, Math.max(1, parsed)) * 100) / 100;
-                                onDriversChange(
-                                  drivers.map((item) =>
-                                    item.id === d.id ? { ...item, ratingOverride: clamped } : item
-                                  )
-                                );
-                                setOverrideDrafts((prev) => ({
-                                  ...prev,
-                                  [d.id]: clamped.toFixed(2),
-                                }));
-                                flashNotice(
-                                  `Rating tampil ${d.name} diatur ke ${clamped.toFixed(2)} (simulasi).`
-                                );
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white"
-                            >
-                              Simpan Override
-                            </button>
-                            {hasOverride && (
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <label className="flex items-center gap-1.5 text-[11px] text-white/60">
+                                <span>Rating:</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="5"
+                                  step="0.05"
+                                  value={draftVal}
+                                  onChange={(e) =>
+                                    setOverrideDrafts((prev) => ({
+                                      ...prev,
+                                      [d.user_id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-20 min-h-[36px] px-2.5 rounded-lg bg-[#242424] border border-white/10 text-xs font-bold text-white text-right tabular-nums focus:outline-none focus:border-[#E51E2B]"
+                                />
+                              </label>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onDriversChange(
-                                    drivers.map((item) =>
-                                      item.id === d.id ? { ...item, ratingOverride: null } : item
-                                    )
-                                  );
-                                  setOverrideDrafts((prev) => {
-                                    const next = { ...prev };
-                                    delete next[d.id];
-                                    return next;
-                                  });
-                                  flashNotice(
-                                    `Rating ${d.name} dikembalikan ke perhitungan otomatis.`
-                                  );
+                                onClick={async () => {
+                                  const parsed = parseFloat(draftVal.replace(',', '.'));
+                                  if (Number.isNaN(parsed)) {
+                                    flashNotice('Masukkan angka rating valid antara 1.00 dan 5.00.');
+                                    return;
+                                  }
+                                  const clamped = Math.round(Math.min(5, Math.max(1, parsed)) * 100) / 100;
+                                  try {
+                                    await kamojekApi.updateAdminDriverReal(d.user_id, {
+                                      ratingOverride: clamped,
+                                    });
+                                    await loadRealDriversAndApplicants();
+                                    setOverrideDrafts((prev) => ({
+                                      ...prev,
+                                      [d.user_id]: clamped.toFixed(2),
+                                    }));
+                                    flashNotice(
+                                      `Rating tampil ${d.full_name} diatur ke ${clamped.toFixed(2)}.`
+                                    );
+                                  } catch (err) {
+                                    flashNotice(
+                                      err instanceof Error ? err.message : 'Gagal menyimpan override rating.'
+                                    );
+                                  }
                                 }}
-                                className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white/85 flex items-center gap-1"
+                                className="min-h-[36px] px-3 rounded-lg bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white"
                               >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>Reset</span>
+                                Simpan Override
                               </button>
-                            )}
+                              {hasOverride && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await kamojekApi.updateAdminDriverReal(d.user_id, {
+                                        ratingOverride: null,
+                                      });
+                                      await loadRealDriversAndApplicants();
+                                      setOverrideDrafts((prev) => {
+                                        const next = { ...prev };
+                                        delete next[d.user_id];
+                                        return next;
+                                      });
+                                      flashNotice(
+                                        `Rating ${d.full_name} dikembalikan ke perhitungan otomatis.`
+                                      );
+                                    } catch (err) {
+                                      flashNotice(
+                                        err instanceof Error ? err.message : 'Gagal mereset override rating.'
+                                      );
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white/85 flex items-center gap-1"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Reset</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })
+                    )}
                   </div>
                 </section>
 
@@ -1564,326 +1492,6 @@ export function AdminDashboard({
                     </div>
                   )}
                 </section>
-              </div>
-            )}
-
-            {/* 4. PRODUK DESAIN */}
-            {tab === 'desain' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs text-white/60">
-                    Kelola katalog <strong className="text-white">Jual Desain</strong> (data contoh). Perubahan langsung tercermin di halaman pengguna.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingDesign(null);
-                      setDesignModalOpen(true);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Tambah Desain</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {designCatalog.map((item) => {
-                    const isActive = item.active !== false;
-                    return (
-                      <article
-                        key={item.id}
-                        className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 flex flex-col gap-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[11px] text-white/50">
-                              Contoh · {item.category} · {item.formats.join(' / ')}
-                            </div>
-                            <h3 className="text-sm font-extrabold text-white mt-0.5 truncate">
-                              {item.title}
-                            </h3>
-                          </div>
-                          <div className="shrink-0">
-                            <PromoPriceBlock
-                              price={item.price}
-                              originalPrice={item.originalPrice}
-                              promoPrice={item.promoPrice}
-                              size="sm"
-                              align="right"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onDesignCatalogChange(
-                                designCatalog.map((d) =>
-                                  d.id === item.id ? { ...d, active: !isActive } : d
-                                )
-                              );
-                              flashNotice(
-                                `${item.title} ${!isActive ? 'diaktifkan' : 'dinonaktifkan'}.`
-                              );
-                            }}
-                            className={`text-xs font-bold ${
-                              isActive ? 'text-emerald-400' : 'text-white/45'
-                            }`}
-                          >
-                            {isActive ? 'Aktif (tampil)' : 'Nonaktif (disembunyikan)'}
-                          </button>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingDesign(item);
-                                setDesignModalOpen(true);
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  title: 'Hapus produk desain?',
-                                  message: `Produk "${item.title}" akan dihapus dari katalog lokal.`,
-                                  onConfirm: () => {
-                                    onDesignCatalogChange(designCatalog.filter((d) => d.id !== item.id));
-                                    setDeleteTarget(null);
-                                    flashNotice(`Produk "${item.title}" dihapus.`);
-                                  },
-                                })
-                              }
-                              className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
-                              aria-label={`Hapus ${item.title}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 5. JASA DESAIN */}
-            {tab === 'jasa' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs text-white/60">
-                    Kelola paket <strong className="text-white">Jasa Desain</strong> (data contoh). Perubahan langsung muncul di form pengguna.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingService(null);
-                      setServiceModalOpen(true);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Tambah Jasa</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {designServices.map((pkg) => {
-                    const isActive = pkg.active !== false;
-                    return (
-                      <article
-                        key={pkg.id}
-                        className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[11px] text-white/50">
-                              Contoh · Estimasi {pkg.etaDays}
-                            </div>
-                            <h3 className="text-base font-extrabold text-white mt-0.5 truncate">
-                              {pkg.title}
-                            </h3>
-                          </div>
-                          <div className="shrink-0">
-                            <ServicePromoRange
-                              priceMin={pkg.priceMin}
-                              priceMax={pkg.priceMax}
-                              originalPriceMin={pkg.originalPriceMin}
-                              originalPriceMax={pkg.originalPriceMax}
-                            />
-                          </div>
-                        </div>
-                        <p className="text-xs text-white/65 leading-relaxed">{pkg.description}</p>
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onDesignServicesChange(
-                                designServices.map((s) =>
-                                  s.id === pkg.id ? { ...s, active: !isActive } : s
-                                )
-                              );
-                              flashNotice(
-                                `Paket ${pkg.title} ${!isActive ? 'diaktifkan' : 'dinonaktifkan'}.`
-                              );
-                            }}
-                            className={`text-xs font-bold ${
-                              isActive ? 'text-emerald-400' : 'text-white/45'
-                            }`}
-                          >
-                            {isActive ? 'Aktif' : 'Nonaktif'}
-                          </button>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingService(pkg);
-                                setServiceModalOpen(true);
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  title: 'Hapus paket jasa?',
-                                  message: `Paket "${pkg.title}" akan dihapus dari daftar lokal.`,
-                                  onConfirm: () => {
-                                    onDesignServicesChange(designServices.filter((s) => s.id !== pkg.id));
-                                    setDeleteTarget(null);
-                                    flashNotice(`Paket "${pkg.title}" dihapus.`);
-                                  },
-                                })
-                              }
-                              className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
-                              aria-label={`Hapus ${pkg.title}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 6. EBOOK */}
-            {tab === 'ebook' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs text-white/60">
-                    Kelola katalog <strong className="text-white">Jual Ebook</strong> (data contoh). Perubahan langsung tercermin di halaman pengguna.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingEbook(null);
-                      setEbookModalOpen(true);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] text-xs font-extrabold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Tambah Ebook</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {ebookCatalog.map((ebk) => {
-                    const isActive = ebk.active !== false;
-                    return (
-                      <article
-                        key={ebk.id}
-                        className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-4 flex flex-col gap-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[11px] text-white/50 tabular-nums">
-                              Contoh · {ebk.category} · {ebk.pages} hal · {ebk.formats.join('/')}
-                            </div>
-                            <h3 className="text-sm font-extrabold text-white mt-0.5 truncate">
-                              {ebk.title}
-                            </h3>
-                            <div className="text-xs text-white/55 truncate mt-0.5">{ebk.author}</div>
-                          </div>
-                          <div className="shrink-0">
-                            <PromoPriceBlock
-                              price={ebk.price}
-                              originalPrice={ebk.originalPrice}
-                              promoPrice={ebk.promoPrice}
-                              size="sm"
-                              align="right"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onEbookCatalogChange(
-                                ebookCatalog.map((e) =>
-                                  e.id === ebk.id ? { ...e, active: !isActive } : e
-                                )
-                              );
-                              flashNotice(
-                                `${ebk.title} ${!isActive ? 'diaktifkan' : 'dinonaktifkan'}.`
-                              );
-                            }}
-                            className={`text-xs font-bold ${
-                              isActive ? 'text-emerald-400' : 'text-white/45'
-                            }`}
-                          >
-                            {isActive ? 'Aktif (tampil)' : 'Nonaktif (disembunyikan)'}
-                          </button>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingEbook(ebk);
-                                setEbookModalOpen(true);
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  title: 'Hapus ebook?',
-                                  message: `Ebook "${ebk.title}" akan dihapus dari katalog lokal.`,
-                                  onConfirm: () => {
-                                    onEbookCatalogChange(ebookCatalog.filter((e) => e.id !== ebk.id));
-                                    setDeleteTarget(null);
-                                    flashNotice(`Ebook "${ebk.title}" dihapus.`);
-                                  },
-                                })
-                              }
-                              className="w-9 h-9 rounded-lg bg-[#331E20] hover:bg-[#46272A] flex items-center justify-center text-[#FCA5A5]"
-                              aria-label={`Hapus ${ebk.title}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
               </div>
             )}
 
@@ -2235,48 +1843,12 @@ export function AdminDashboard({
                   </div>
                 </div>
 
-                {/* Read-only summary for Desain / Jasa / Ebook / Video */}
+                {/* Read-only summary for Video */}
                 <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-5 space-y-3">
                   <h3 className="text-sm font-extrabold text-white">
-                    Ringkasan harga Desain, Jasa, Ebook &amp; Video (contoh)
+                    Ringkasan harga Video (contoh)
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setTab('desain')}
-                      className="text-left rounded-xl bg-[#222222] hover:bg-[#2A2A2A] p-3.5 space-y-1 transition-colors"
-                    >
-                      <div className="text-white/55">Produk Desain ({designCatalog.length})</div>
-                      <div className="font-extrabold text-white tabular-nums">
-                        {formatRupiah(Math.min(...designCatalog.map((d) => d.price), 0))} –{' '}
-                        {formatRupiah(Math.max(...designCatalog.map((d) => d.price), 0))}
-                      </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah harga/promo →</div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('jasa')}
-                      className="text-left rounded-xl bg-[#222222] hover:bg-[#2A2A2A] p-3.5 space-y-1 transition-colors"
-                    >
-                      <div className="text-white/55">Jasa Desain ({designServices.length})</div>
-                      <div className="font-extrabold text-white tabular-nums">
-                        {formatRupiah(Math.min(...designServices.map((s) => s.priceMin), 0))} –{' '}
-                        {formatRupiah(Math.max(...designServices.map((s) => s.priceMax), 0))}
-                      </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah kisaran/promo →</div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('ebook')}
-                      className="text-left rounded-xl bg-[#222222] hover:bg-[#2A2A2A] p-3.5 space-y-1 transition-colors"
-                    >
-                      <div className="text-white/55">Jual Ebook ({ebookCatalog.length})</div>
-                      <div className="font-extrabold text-white tabular-nums">
-                        {formatRupiah(Math.min(...ebookCatalog.map((e) => e.price), 0))} –{' '}
-                        {formatRupiah(Math.max(...ebookCatalog.map((e) => e.price), 0))}
-                      </div>
-                      <div className="text-[#FF6B74] font-semibold">Ubah harga/promo →</div>
-                    </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <button
                       type="button"
                       onClick={() => setTab('video')}
@@ -2405,6 +1977,283 @@ export function AdminDashboard({
                 </div>
               </div>
             )}
+
+            {/* 9. TIM ADMIN (NYATA - DATABASE & BCRYPT) */}
+            {tab === 'tim_admin' && (
+              <div className="space-y-5">
+                <section className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                        <UserPlus className="w-4 h-4 text-[#E51E2B]" />
+                        <span>Tambah Admin Baru</span>
+                      </h2>
+                      <p className="text-xs text-white/60 mt-1">
+                        Akun admin baru disimpan langsung ke database server dengan kata sandi terenkripsi dan bisa langsung dipakai masuk melalui halaman Admin.
+                      </p>
+                    </div>
+                  </div>
+
+                  {teamFormError && (
+                    <div className="rounded-xl bg-[#2A1719] border border-[#E51E2B]/50 p-3 flex items-start gap-2 text-xs text-[#FCA5A5]">
+                      <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
+                      <span>{teamFormError}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleCreateAdminSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="new-admin-name" className="block text-xs font-semibold text-white/80 mb-1">
+                        Nama lengkap
+                      </label>
+                      <input
+                        id="new-admin-name"
+                        type="text"
+                        required
+                        value={newAdminName}
+                        onChange={(e) => {
+                          setNewAdminName(e.target.value);
+                          setTeamFormError(null);
+                        }}
+                        placeholder="Contoh: Rina Wijaya"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#242424] border border-white/[0.09] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="new-admin-email" className="block text-xs font-semibold text-white/80 mb-1">
+                        Email admin
+                      </label>
+                      <input
+                        id="new-admin-email"
+                        type="email"
+                        required
+                        value={newAdminEmail}
+                        onChange={(e) => {
+                          setNewAdminEmail(e.target.value);
+                          setTeamFormError(null);
+                        }}
+                        placeholder="admin.ops@kamoj.web.id"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#242424] border border-white/[0.09] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="new-admin-password" className="block text-xs font-semibold text-white/80 mb-1">
+                        Kata sandi (minimal 8 karakter)
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="new-admin-password"
+                          type={showNewAdminPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          value={newAdminPassword}
+                          onChange={(e) => {
+                            setNewAdminPassword(e.target.value);
+                            setTeamFormError(null);
+                          }}
+                          placeholder="Minimal 8 karakter"
+                          className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl bg-[#242424] border border-white/[0.09] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#E51E2B]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewAdminPassword((v) => !v)}
+                          aria-label={showNewAdminPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-white/60 hover:text-white"
+                        >
+                          {showNewAdminPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="new-admin-role" className="block text-xs font-semibold text-white/80 mb-1">
+                        Peran
+                      </label>
+                      <select
+                        id="new-admin-role"
+                        value={newAdminRole}
+                        onChange={(e) => setNewAdminRole(e.target.value as AdminSubRole)}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#242424] border border-white/[0.09] text-sm text-white focus:outline-none focus:border-[#E51E2B]"
+                      >
+                        {ADMIN_ROLE_CHOICES.map((roleOpt) => (
+                          <option key={roleOpt} value={roleOpt} className="bg-[#1A1A1A] text-white">
+                            {roleOpt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-2 flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        disabled={teamSubmitBusy}
+                        className="min-h-[46px] px-5 rounded-xl bg-[#E51E2B] hover:bg-[#C81823] disabled:opacity-60 text-xs font-extrabold text-white flex items-center gap-2"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{teamSubmitBusy ? 'Menyimpan ke Database...' : 'Tambah Admin'}</span>
+                      </button>
+                    </div>
+                  </form>
+                </section>
+
+                <section className="rounded-2xl bg-[#1A1A1A] border border-white/[0.07] overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-white">
+                        Daftar Anggota Tim Admin ({adminTeam.length})
+                      </h3>
+                      <p className="text-[11px] text-white/55 mt-0.5">
+                        Admin 1 (<span className="text-white/80">alkencanistore@gmail.com</span>) selalu berstatus Super Admin dan terlindungi dari penghapusan atau perubahan peran.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => loadAdminTeam()}
+                      disabled={teamLoading}
+                      className="min-h-[36px] px-3 rounded-lg bg-[#262626] hover:bg-[#343434] text-xs font-bold text-white flex items-center gap-1.5 shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${teamLoading ? 'animate-spin' : ''}`} />
+                      <span>Muat Ulang</span>
+                    </button>
+                  </div>
+
+                  {teamLoadError && (
+                    <div className="m-4 rounded-xl bg-[#2A1719] border border-[#E51E2B]/50 p-3 flex items-start gap-2 text-xs text-[#FCA5A5]">
+                      <ShieldAlert className="w-4 h-4 text-[#E51E2B] shrink-0 mt-0.5" />
+                      <span>{teamLoadError}</span>
+                    </div>
+                  )}
+
+                  {teamLoading && adminTeam.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-white/55">
+                      Memuat daftar admin dari database...
+                    </div>
+                  ) : adminTeam.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-white/55">
+                      Belum ada akun admin terdaftar di database.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="text-white/50 border-b border-white/[0.06]">
+                          <tr>
+                            <th className="py-3 px-4 font-semibold">Nama &amp; Email</th>
+                            <th className="py-3 px-4 font-semibold">Peran</th>
+                            <th className="py-3 px-4 font-semibold">Status</th>
+                            <th className="py-3 px-4 font-semibold text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.05]">
+                          {adminTeam.map((member) => {
+                            const isSelf =
+                              loggedInAdminEmail &&
+                              member.email.toLowerCase() === loggedInAdminEmail.toLowerCase();
+                            const busy = teamActionBusyId === member.id;
+                            return (
+                              <tr key={member.id} className="hover:bg-white/[0.03]">
+                                <td className="py-3 px-4">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-bold text-white">{member.fullName}</span>
+                                    {member.isPrimarySuperAdmin && (
+                                      <span className="px-2 py-0.5 rounded-md bg-[#E51E2B]/20 text-[#FF8A92] text-[10px] font-bold">
+                                        Admin 1 · Utama
+                                      </span>
+                                    )}
+                                    {isSelf && (
+                                      <span className="px-2 py-0.5 rounded-md bg-white/[0.08] text-white/80 text-[10px] font-bold">
+                                        Anda
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-white/60 mt-0.5">{member.email}</div>
+                                </td>
+                                <td className="py-3 px-4 whitespace-nowrap">
+                                  {member.isPrimarySuperAdmin ? (
+                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#242424] border border-white/10 font-bold text-white">
+                                      <Lock className="w-3.5 h-3.5 text-[#E51E2B]" />
+                                      <span>Super Admin</span>
+                                    </div>
+                                  ) : (
+                                    <select
+                                      aria-label={`Ubah peran ${member.email}`}
+                                      disabled={busy}
+                                      value={member.adminRole}
+                                      onChange={(e) =>
+                                        handleUpdateAdminRole(
+                                          member,
+                                          e.target.value as AdminSubRole
+                                        )
+                                      }
+                                      className="min-h-[34px] px-2.5 rounded-lg bg-[#242424] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#E51E2B]"
+                                    >
+                                      {ADMIN_ROLE_CHOICES.map((roleOpt) => (
+                                        <option
+                                          key={roleOpt}
+                                          value={roleOpt}
+                                          className="bg-[#1A1A1A] text-white"
+                                        >
+                                          {roleOpt}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 whitespace-nowrap">
+                                  <span
+                                    className={`font-bold ${
+                                      member.isActive ? 'text-emerald-400' : 'text-white/45'
+                                    }`}
+                                  >
+                                    {member.isActive ? 'Aktif' : 'Nonaktif'}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  {member.isPrimarySuperAdmin ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/45">
+                                      <Lock className="w-3.5 h-3.5" />
+                                      <span>Dilindungi</span>
+                                    </span>
+                                  ) : isSelf ? (
+                                    <span className="text-[11px] font-semibold text-white/45">
+                                      Sedang login
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: 'Hapus akun admin?',
+                                          message: `Akun admin "${member.fullName}" (${member.email}) akan dihapus permanen dari database.`,
+                                          onConfirm: () => {
+                                            handleDeleteAdminMember(member);
+                                          },
+                                        })
+                                      }
+                                      className="min-h-[34px] px-3 rounded-lg bg-[#331E20] hover:bg-[#46272A] disabled:opacity-50 inline-flex items-center gap-1.5 text-xs font-bold text-[#FCA5A5]"
+                                      aria-label={`Hapus ${member.email}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Hapus</span>
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -2487,30 +2336,6 @@ export function AdminDashboard({
       )}
 
       {/* CRUD MODALS */}
-      {driverModalOpen && (
-        <DriverFormModal
-          initial={editingDriver}
-          onClose={() => setDriverModalOpen(false)}
-          onSave={(payload) => {
-            if (payload.id) {
-              onDriversChange(
-                drivers.map((d) =>
-                  d.id === payload.id ? { ...d, ...payload, id: d.id, isSample: true } : d
-                )
-              );
-              flashNotice(`Driver ${payload.name} diperbarui.`);
-            } else {
-              onDriversChange([
-                { ...payload, id: `drv-${Date.now()}`, isSample: true },
-                ...drivers,
-              ]);
-              flashNotice(`Driver ${payload.name} ditambahkan.`);
-            }
-            setDriverModalOpen(false);
-          }}
-        />
-      )}
-
       {editingReview && (
         <ReviewFormModal
           initial={editingReview}
@@ -2521,57 +2346,6 @@ export function AdminDashboard({
             );
             setEditingReview(null);
             flashNotice(`Ulasan ${updated.orderId} diperbarui.`);
-          }}
-        />
-      )}
-
-      {designModalOpen && (
-        <DesignItemFormModal
-          initial={editingDesign}
-          onClose={() => setDesignModalOpen(false)}
-          onSave={(item) => {
-            const exists = designCatalog.some((d) => d.id === item.id);
-            onDesignCatalogChange(
-              exists
-                ? designCatalog.map((d) => (d.id === item.id ? item : d))
-                : [item, ...designCatalog]
-            );
-            setDesignModalOpen(false);
-            flashNotice(`Produk "${item.title}" disimpan.`);
-          }}
-        />
-      )}
-
-      {serviceModalOpen && (
-        <ServiceFormModal
-          initial={editingService}
-          onClose={() => setServiceModalOpen(false)}
-          onSave={(pkg) => {
-            const exists = designServices.some((s) => s.id === pkg.id);
-            onDesignServicesChange(
-              exists
-                ? designServices.map((s) => (s.id === pkg.id ? pkg : s))
-                : [...designServices, pkg]
-            );
-            setServiceModalOpen(false);
-            flashNotice(`Paket "${pkg.title}" disimpan.`);
-          }}
-        />
-      )}
-
-      {ebookModalOpen && (
-        <EbookFormModal
-          initial={editingEbook}
-          onClose={() => setEbookModalOpen(false)}
-          onSave={(ebook) => {
-            const exists = ebookCatalog.some((e) => e.id === ebook.id);
-            onEbookCatalogChange(
-              exists
-                ? ebookCatalog.map((e) => (e.id === ebook.id ? ebook : e))
-                : [ebook, ...ebookCatalog]
-            );
-            setEbookModalOpen(false);
-            flashNotice(`Ebook "${ebook.title}" disimpan.`);
           }}
         />
       )}

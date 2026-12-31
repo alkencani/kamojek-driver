@@ -1,14 +1,20 @@
 import pg from 'pg';
 import {
+  AdminSubRole,
   ChatMessageRecord,
+  DriverApplicantWithDocs,
+  DriverDocType,
+  DriverDocumentRecord,
   DriverProfileRecord,
   DriverStatus,
   DriverVehicleType,
+  DriverVerificationStatus,
   DriverWithUser,
   OrderRecord,
   OrderStatus,
   OrderStatusHistoryRecord,
   PaymentRecord,
+  PRIMARY_SUPER_ADMIN_EMAIL,
   ProductRecord,
   ProductType,
   PromoRecord,
@@ -70,8 +76,35 @@ function mapPromo(row: Record<string, unknown>): PromoRecord {
   };
 }
 
+function mapDriverProfile(row: Record<string, unknown>): DriverProfileRecord {
+  return {
+    ...(row as unknown as DriverProfileRecord),
+    rating: Number(row.rating || 5),
+    rating_override:
+      row.rating_override === null || row.rating_override === undefined
+        ? null
+        : Number(row.rating_override),
+    total_trips: Number(row.total_trips || 0),
+    verification_status:
+      (row.verification_status as DriverVerificationStatus) ||
+      (row.verified_by_admin ? 'approved' : 'pending'),
+  };
+}
+
+function mapDriverWithUser(row: Record<string, unknown>): DriverWithUser {
+  return {
+    ...mapDriverProfile(row),
+    full_name: String(row.full_name || ''),
+    email: String(row.email || ''),
+    phone: (row.phone as string | null) ?? null,
+    is_active: Boolean(row.is_active),
+  };
+}
+
 export class PostgresRepository implements DataRepository {
   private pool: pg.Pool;
+  private adminSchemaEnsured = false;
+  private driverSchemaEnsured = false;
 
   constructor(connectionString: string) {
     this.pool = new Pool({
@@ -84,6 +117,59 @@ export class PostgresRepository implements DataRepository {
           ? undefined
           : { rejectUnauthorized: false },
     });
+  }
+
+  private async ensureAdminSchema(): Promise<void> {
+    if (this.adminSchemaEnsured) return;
+    await this.pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_role TEXT NOT NULL DEFAULT 'Admin Operasional';
+      UPDATE users
+      SET admin_role = 'Super Admin', is_active = TRUE
+      WHERE LOWER(email) = LOWER('${PRIMARY_SUPER_ADMIN_EMAIL}') AND role = 'admin';
+    `);
+    this.adminSchemaEnsured = true;
+  }
+
+  private async ensureDriverSchema(): Promise<void> {
+    if (this.driverSchemaEnsured) return;
+    await this.ensureAdminSchema();
+    await this.pool.query(`
+      ALTER TABLE driver_profiles
+        DROP CONSTRAINT IF EXISTS driver_profiles_vehicle_type_check;
+      ALTER TABLE driver_profiles
+        ADD CONSTRAINT driver_profiles_vehicle_type_check
+        CHECK (vehicle_type IN ('motor', 'mobil', 'kurir'));
+      ALTER TABLE driver_profiles
+        ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'pending';
+      ALTER TABLE driver_profiles
+        DROP CONSTRAINT IF EXISTS chk_driver_profiles_verification_status;
+      ALTER TABLE driver_profiles
+        ADD CONSTRAINT chk_driver_profiles_verification_status
+        CHECK (verification_status IN ('pending', 'approved', 'rejected'));
+      ALTER TABLE driver_profiles
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS verified_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS rating_override NUMERIC(3,2);
+      UPDATE driver_profiles
+      SET verification_status = 'approved'
+      WHERE verified_by_admin = TRUE AND verification_status = 'pending';
+      CREATE INDEX IF NOT EXISTS idx_driver_profiles_verification_status
+        ON driver_profiles (verification_status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS driver_documents (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        doc_type TEXT NOT NULL CHECK (doc_type IN ('ktp', 'sim', 'stnk', 'skck', 'profil')),
+        mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+        file_name TEXT NOT NULL DEFAULT '',
+        size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152),
+        image_data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, doc_type)
+      );
+      CREATE INDEX IF NOT EXISTS idx_driver_documents_user ON driver_documents (user_id);
+    `);
+    this.driverSchemaEnsured = true;
   }
 
   async ping(): Promise<boolean> {
@@ -100,6 +186,7 @@ export class PostgresRepository implements DataRepository {
   }
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {
+    await this.ensureAdminSchema();
     const res = await this.pool.query(
       'SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
       [email]
@@ -108,6 +195,7 @@ export class PostgresRepository implements DataRepository {
   }
 
   async findUserById(id: string): Promise<UserRecord | null> {
+    await this.ensureAdminSchema();
     const res = await this.pool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [id]);
     return (res.rows[0] as UserRecord) || null;
   }
@@ -115,28 +203,42 @@ export class PostgresRepository implements DataRepository {
   async createUser(
     input: CreateUserInput
   ): Promise<{ user: UserRecord; driverProfile?: DriverProfileRecord }> {
+    await this.ensureDriverSchema();
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const normalizedEmail = input.email.toLowerCase();
+      const resolvedAdminRole: AdminSubRole =
+        normalizedEmail === PRIMARY_SUPER_ADMIN_EMAIL
+          ? 'Super Admin'
+          : input.adminRole || 'Admin Operasional';
+
       const userRes = await client.query(
-        `INSERT INTO users (email, phone, full_name, password_hash, role)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO users (email, phone, full_name, password_hash, role, admin_role)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
         [
-          input.email.toLowerCase(),
+          normalizedEmail,
           input.phone || null,
           input.fullName,
           input.passwordHash,
           input.role,
+          resolvedAdminRole,
         ]
       );
       const user = userRes.rows[0] as UserRecord;
       let driverProfile: DriverProfileRecord | undefined;
 
       if (input.role === 'driver' && input.driverProfile) {
+        const verificationStatus: DriverVerificationStatus =
+          input.driverProfile.verificationStatus || 'pending';
+        const verifiedByAdmin = verificationStatus === 'approved';
         const dpRes = await client.query(
-          `INSERT INTO driver_profiles (user_id, vehicle_type, vehicle_model, plate_number, city, status)
-           VALUES ($1, $2, $3, $4, $5, 'offline')
+          `INSERT INTO driver_profiles (
+             user_id, vehicle_type, vehicle_model, plate_number, city, status,
+             verified_by_admin, verification_status
+           )
+           VALUES ($1, $2, $3, $4, $5, 'offline', $6, $7)
            RETURNING *`,
           [
             user.id,
@@ -144,9 +246,33 @@ export class PostgresRepository implements DataRepository {
             input.driverProfile.vehicleModel,
             input.driverProfile.plateNumber.toUpperCase(),
             input.driverProfile.city || 'Jakarta',
+            verifiedByAdmin,
+            verificationStatus,
           ]
         );
-        driverProfile = dpRes.rows[0] as DriverProfileRecord;
+        driverProfile = mapDriverProfile(dpRes.rows[0]);
+
+        if (input.driverDocuments && input.driverDocuments.length > 0) {
+          for (const doc of input.driverDocuments) {
+            await client.query(
+              `INSERT INTO driver_documents (user_id, doc_type, mime_type, file_name, size_bytes, image_data)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (user_id, doc_type)
+               DO UPDATE SET mime_type = EXCLUDED.mime_type,
+                             file_name = EXCLUDED.file_name,
+                             size_bytes = EXCLUDED.size_bytes,
+                             image_data = EXCLUDED.image_data`,
+              [
+                user.id,
+                doc.docType,
+                doc.mimeType,
+                doc.fileName,
+                doc.imageData.length,
+                doc.imageData,
+              ]
+            );
+          }
+        }
       }
 
       await client.query('COMMIT');
@@ -159,18 +285,91 @@ export class PostgresRepository implements DataRepository {
     }
   }
 
+  async listAdmins(): Promise<UserRecord[]> {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `SELECT * FROM users
+       WHERE role = 'admin'
+       ORDER BY
+         CASE WHEN LOWER(email) = LOWER($1) THEN 0 ELSE 1 END ASC,
+         created_at ASC`,
+      [PRIMARY_SUPER_ADMIN_EMAIL]
+    );
+    return res.rows as UserRecord[];
+  }
+
+  async updateAdminMember(
+    id: string,
+    patch: { adminRole?: AdminSubRole; isActive?: boolean }
+  ): Promise<UserRecord | null> {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `UPDATE users
+       SET admin_role = COALESCE($2, admin_role),
+           is_active = COALESCE($3, is_active)
+       WHERE id = $1 AND role = 'admin'
+       RETURNING *`,
+      [id, patch.adminRole ?? null, patch.isActive ?? null]
+    );
+    return (res.rows[0] as UserRecord) || null;
+  }
+
+  async syncAdminCredential(
+    id: string,
+    patch: {
+      role?: UserRole;
+      adminRole?: AdminSubRole;
+      isActive?: boolean;
+      passwordHash?: string;
+      fullName?: string;
+    }
+  ): Promise<UserRecord | null> {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `UPDATE users
+       SET role = COALESCE($2, role),
+           admin_role = COALESCE($3, admin_role),
+           is_active = COALESCE($4, is_active),
+           password_hash = COALESCE($5, password_hash),
+           full_name = COALESCE($6, full_name)
+       WHERE id = $1
+       RETURNING *`,
+      [
+        id,
+        patch.role ?? null,
+        patch.adminRole ?? null,
+        patch.isActive ?? null,
+        patch.passwordHash ?? null,
+        patch.fullName ?? null,
+      ]
+    );
+    return (res.rows[0] as UserRecord) || null;
+  }
+
+  async deleteAdminMember(id: string): Promise<boolean> {
+    await this.ensureAdminSchema();
+    const res = await this.pool.query(
+      `DELETE FROM users
+       WHERE id = $1 AND role = 'admin' AND LOWER(email) <> LOWER($2)`,
+      [id, PRIMARY_SUPER_ADMIN_EMAIL]
+    );
+    return (res.rowCount || 0) > 0;
+  }
+
   async getDriverProfile(userId: string): Promise<DriverProfileRecord | null> {
+    await this.ensureDriverSchema();
     const res = await this.pool.query(
       'SELECT * FROM driver_profiles WHERE user_id = $1 LIMIT 1',
       [userId]
     );
-    return (res.rows[0] as DriverProfileRecord) || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
 
   async updateDriverStatus(
     userId: string,
     patch: { status: DriverStatus; lat?: number; lng?: number; city?: string }
   ): Promise<DriverProfileRecord | null> {
+    await this.ensureDriverSchema();
     const hasCoords = patch.lat !== undefined && patch.lng !== undefined;
     const res = await this.pool.query(
       `UPDATE driver_profiles
@@ -183,12 +382,21 @@ export class PostgresRepository implements DataRepository {
        RETURNING *`,
       [userId, patch.status, hasCoords, patch.lat ?? null, patch.lng ?? null, patch.city ?? null]
     );
-    return (res.rows[0] as DriverProfileRecord) || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
 
-  async listDrivers(filter?: { city?: string; status?: DriverStatus }): Promise<DriverWithUser[]> {
+  async listDrivers(filter?: {
+    city?: string;
+    status?: DriverStatus;
+    verificationStatus?: DriverVerificationStatus;
+  }): Promise<DriverWithUser[]> {
+    await this.ensureDriverSchema();
     const clauses: string[] = [];
     const params: unknown[] = [];
+    if (filter?.verificationStatus) {
+      params.push(filter.verificationStatus);
+      clauses.push(`dp.verification_status = $${params.length}`);
+    }
     if (filter?.status) {
       params.push(filter.status);
       clauses.push(`dp.status = $${params.length}`);
@@ -206,7 +414,108 @@ export class PostgresRepository implements DataRepository {
        ORDER BY dp.updated_at DESC`,
       params
     );
-    return res.rows as DriverWithUser[];
+    return res.rows.map(mapDriverWithUser);
+  }
+
+  async listDriverApplicants(
+    status: 'pending' | 'rejected' | 'all' = 'all'
+  ): Promise<DriverApplicantWithDocs[]> {
+    await this.ensureDriverSchema();
+    const whereClause =
+      status === 'pending'
+        ? `WHERE dp.verification_status = 'pending'`
+        : status === 'rejected'
+          ? `WHERE dp.verification_status = 'rejected'`
+          : `WHERE dp.verification_status IN ('pending', 'rejected')`;
+    const res = await this.pool.query(
+      `SELECT dp.*, u.full_name, u.email, u.phone, u.is_active,
+              COALESCE(
+                ARRAY(
+                  SELECT dd.doc_type
+                  FROM driver_documents dd
+                  WHERE dd.user_id = dp.user_id
+                  ORDER BY dd.doc_type
+                ),
+                ARRAY[]::text[]
+              ) AS documents
+       FROM driver_profiles dp
+       INNER JOIN users u ON u.id = dp.user_id
+       ${whereClause}
+       ORDER BY
+         CASE WHEN dp.verification_status = 'pending' THEN 0 ELSE 1 END ASC,
+         dp.created_at DESC`
+    );
+    return res.rows.map((row) => ({
+      ...mapDriverWithUser(row),
+      documents: Array.isArray(row.documents) ? (row.documents as DriverDocType[]) : [],
+    }));
+  }
+
+  async getDriverDocument(
+    userId: string,
+    docType: DriverDocType
+  ): Promise<DriverDocumentRecord | null> {
+    await this.ensureDriverSchema();
+    const res = await this.pool.query(
+      `SELECT id, user_id, doc_type, mime_type, file_name, size_bytes, image_data, created_at
+       FROM driver_documents
+       WHERE user_id = $1 AND doc_type = $2
+       LIMIT 1`,
+      [userId, docType]
+    );
+    if (!res.rows[0]) return null;
+    const row = res.rows[0];
+    return {
+      id: String(row.id),
+      user_id: String(row.user_id),
+      doc_type: row.doc_type as DriverDocType,
+      mime_type: row.mime_type,
+      file_name: String(row.file_name || ''),
+      size_bytes: Number(row.size_bytes || 0),
+      image_data: Buffer.isBuffer(row.image_data)
+        ? row.image_data
+        : Buffer.from(row.image_data),
+      created_at: String(row.created_at),
+    };
+  }
+
+  async verifyDriver(
+    userId: string,
+    decision: 'approved' | 'rejected',
+    adminUserId: string,
+    reason?: string
+  ): Promise<DriverWithUser | null> {
+    await this.ensureDriverSchema();
+    const verifiedByAdmin = decision === 'approved';
+    const rejectionReason = decision === 'rejected' ? reason?.trim() || null : null;
+    await this.pool.query(
+      `UPDATE driver_profiles
+       SET verification_status = $2,
+           verified_by_admin = $3,
+           rejection_reason = $4,
+           verified_at = NOW(),
+           verified_by = $5
+       WHERE user_id = $1`,
+      [userId, decision, verifiedByAdmin, rejectionReason, adminUserId]
+    );
+    const res = await this.pool.query(
+      `SELECT dp.*, u.full_name, u.email, u.phone, u.is_active
+       FROM driver_profiles dp
+       INNER JOIN users u ON u.id = dp.user_id
+       WHERE dp.user_id = $1
+       LIMIT 1`,
+      [userId]
+    );
+    return res.rows[0] ? mapDriverWithUser(res.rows[0]) : null;
+  }
+
+  async deleteDriver(userId: string): Promise<boolean> {
+    await this.ensureDriverSchema();
+    const res = await this.pool.query(
+      `DELETE FROM users WHERE id = $1 AND role = 'driver'`,
+      [userId]
+    );
+    return (res.rowCount || 0) > 0;
   }
 
   async adminUpdateDriver(
@@ -216,14 +525,18 @@ export class PostgresRepository implements DataRepository {
       verifiedByAdmin?: boolean;
       city?: string;
       vehicleModel?: string;
+      ratingOverride?: number | null;
     }
   ): Promise<DriverProfileRecord | null> {
+    await this.ensureDriverSchema();
+    const hasRatingOverride = patch.ratingOverride !== undefined;
     const res = await this.pool.query(
       `UPDATE driver_profiles
        SET status = COALESCE($2, status),
            verified_by_admin = COALESCE($3, verified_by_admin),
            city = COALESCE($4, city),
-           vehicle_model = COALESCE($5, vehicle_model)
+           vehicle_model = COALESCE($5, vehicle_model),
+           rating_override = CASE WHEN $6 THEN $7 ELSE rating_override END
        WHERE user_id = $1
        RETURNING *`,
       [
@@ -232,9 +545,11 @@ export class PostgresRepository implements DataRepository {
         patch.verifiedByAdmin ?? null,
         patch.city ?? null,
         patch.vehicleModel ?? null,
+        hasRatingOverride,
+        patch.ratingOverride ?? null,
       ]
     );
-    return (res.rows[0] as DriverProfileRecord) || null;
+    return res.rows[0] ? mapDriverProfile(res.rows[0]) : null;
   }
 
   async listTariffs(regionCode?: string): Promise<TariffRecord[]> {
